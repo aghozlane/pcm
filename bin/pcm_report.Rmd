@@ -1,0 +1,106 @@
+---
+title: "PCM: SVM classification"
+output: html_document
+params:
+  model: "pcm_svm.rds"
+  pcm: "pcm_result.tsv"
+  predout: "prediction_output.tsv"
+---
+
+```{r setup, include=FALSE}
+suppressPackageStartupMessages({
+  library(knitr)
+  library(e1071)
+  library(ggplot2)
+  library(corrplot)
+  library(DT)
+})
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+m <- readRDS(params$model)
+pcm <- read.delim(params$pcm, check.names = TRUE)
+```
+
+PCM classifies each candidate from the differences between the quality of its
+best model built on reference templates (Ref) and on negative templates (tneg).
+The classifier is a support vector machine (radial kernel, cost = `r signif(m$cost, 3)`)
+trained once on the PCM learning set (`r m$training_file`, `r sum(m$validation$class_counts)`
+modelled proteins: `r m$validation$class_counts[["Ref"]]` Ref, `r m$validation$class_counts[["tneg"]]` tneg)
+with `r m$versions[["e1071"]]` (e1071), seed `r m$seed`.
+
+# 1 Classifier performance
+
+Half of the learning set (discovery) was used to tune the cost (5-fold
+cross-validation) and train the model; the other half (validation) to assess
+it: AUC = `r sprintf("%.3f [95%% CI %.3f-%.3f]", m$validation$auc, m$validation$auc_ci[1], m$validation$auc_ci[3])`,
+accuracy = `r sprintf("%.3f", m$validation$accuracy)`.
+
+```{r roc, fig.width=4.5, fig.height=4.5}
+ggplot(m$validation$roc, aes(fpr, tpr)) + geom_path(colour = "steelblue") +
+  geom_abline(linetype = "dashed", colour = "grey60") + coord_equal() + theme_minimal() +
+  labs(x = "False positive rate", y = "True positive rate", title = "Validation ROC curve")
+```
+
+```{r importance, fig.width=6, fig.height=4}
+imp <- data.frame(feature = names(m$validation$importance), drop = m$validation$importance)
+ggplot(imp, aes(reorder(feature, drop), drop)) + geom_col(fill = "steelblue") + coord_flip() +
+  theme_bw() + labs(x = "", y = "Permutation importance (AUC drop, validation set)")
+```
+
+# 2 Results
+
+```{r predict}
+xnew <- pcm[, m$features, drop = FALSE]
+complete <- stats::complete.cases(xnew)
+prob_ref <- rep(NA_real_, nrow(pcm))
+if (any(complete)) {
+  p <- attr(predict(m$svm, xnew[complete, , drop = FALSE], probability = TRUE), "probabilities")
+  prob_ref[complete] <- p[, "Ref"]
+}
+prediction <- data.frame(
+  pcm[, c("Sequence", "Name", "Type", "TM.score_TMalign_ref", "TM.score_TMalign_tneg")],
+  prob.Ref = prob_ref, prob.tneg = 1 - prob_ref,
+  response = ifelse(is.na(prob_ref), NA, ifelse(prob_ref >= 0.5, "Ref", "tneg"))
+)
+tm_ref <- prediction$TM.score_TMalign_ref
+tm_tneg <- prediction$TM.score_TMalign_tneg
+no_negative <- as.character(pcm$pdb_id_tneg) %in% c("nan", "NaN", "") | is.na(pcm$pdb_id_tneg)
+quality <- ifelse(is.na(prob_ref) | is.nan(tm_ref) | is.nan(tm_tneg) | no_negative, "Unknown",
+           ifelse(prob_ref >= 0.5 & tm_ref > tm_tneg & tm_ref >= 0.9, "Very_likely_ref",
+           ifelse(prob_ref >= 0.5 & tm_ref > tm_tneg & tm_ref >= 0.8, "Likely_ref",
+           ifelse(prob_ref >= 0.5 & tm_ref >= 0.5, "Fair_ref", "Not_a_ref"))))
+prediction$Prediction <- quality
+num <- c("TM.score_TMalign_ref", "TM.score_TMalign_tneg", "prob.Ref", "prob.tneg")
+prediction[, num] <- round(prediction[, num], 3)
+write.table(prediction, file = params$predout, sep = "\t")
+```
+
+`r nrow(prediction)` candidates were classified:
+`r paste(names(table(quality)), table(quality), sep = ": ", collapse = ", ")`.
+Candidates without any model on the negative templates are reported as `Unknown`.
+
+```{r table}
+DT::datatable(prediction, rownames = FALSE, extensions = "Buttons",
+              options = list(pageLength = 50, scrollX = TRUE, dom = "Bfrtip",
+                             buttons = c("copy", "csv", "excel")))
+```
+
+```{r pca, fig.width=6, fig.height=5}
+if (sum(complete) >= 3) {
+  xx <- xnew[complete, , drop = FALSE]
+  xx <- xx[, apply(xx, 2, function(v) stats::var(v) > 0), drop = FALSE]
+  if (ncol(xx) >= 2) {
+    pca <- prcomp(xx, center = TRUE, scale. = TRUE)
+    scores <- data.frame(pca$x[, 1:2], Prediction = quality[complete])
+    ggplot(scores, aes(PC1, PC2, colour = Prediction)) + geom_point() + theme_bw() +
+      labs(title = "Candidates on the first two principal components")
+  }
+}
+```
+
+# 3 More about PCM
+
+A description of the PCM method and of the scores is given in the
+[PCM paper](https://www.nature.com/articles/s41564-018-0292-6).
+Please cite: Ruppé E., Ghozlane A., Tap J. et al. (2019) Prediction of the
+intestinal resistome by a three-dimensional structure-based method.
+Nature Microbiology 4, 112-123.

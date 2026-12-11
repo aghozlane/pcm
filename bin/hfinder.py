@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
 #    This program is free software: you can redistribute it and/or modify
@@ -14,8 +14,7 @@
 
 """Find homologous proteins and extract them in a multifasta."""
 
-from __future__ import print_function
-import ConfigParser
+import configparser
 import argparse
 import sys
 import os
@@ -25,6 +24,7 @@ import bisect
 import multiprocessing as mp
 import time
 import csv
+from decimal import Decimal, ROUND_HALF_UP
 
 
 __author__ = "Amine Ghozlane"
@@ -47,7 +47,7 @@ class Inconfig:
         """
         self.hdict = {}
         self.inconfig_file = '{}{}hconfig.cfg'.format(results, os.sep)
-        self.config = ConfigParser.RawConfigParser()
+        self.config = configparser.RawConfigParser()
         if(config_file is not None):
             self.inconfig_file = config_file
             self.readconfig()
@@ -236,18 +236,18 @@ def getArguments():
 def run_command(cmd):
     """Run command
       Arguments:
-          cmd: Command to run
+          cmd: Command to run (shell syntax: the templates use redirections)
+      Returns: the return code of the command. A non-zero return code is
+      logged on stderr but not fatal (historical behaviour of the pipeline).
     """
     try:
-        # Execution de la ligne de commande
         retcode = subprocess.call(cmd, shell=True)
-        # Cas aucun retour du soft
-        if retcode == None:
-            sys.exit("Child was terminated")
-    except OSError, e:
-        sys.exit("Execution failed: {0}".format(e))
-    except:
-        sys.exit("There is something wrong with the command: {0}".format(cmd))
+    except (OSError, ValueError) as error:
+        sys.exit("Execution failed: {0}{1}{2}".format(error, os.linesep, cmd))
+    if retcode != 0:
+        print("Warning: command returned {0}: {1}".format(retcode, cmd),
+              file=sys.stderr)
+    return retcode
 
 
 def replace_motif(build_command, path_soft, query, database, database_hmm,
@@ -325,7 +325,7 @@ def get_unique(data_list):
       Arguments:
          data_list: list of data
     """
-    return {}.fromkeys(data_list).keys()
+    return list(dict.fromkeys(data_list))
 
 
 def get_element(input_list, name):
@@ -383,7 +383,7 @@ def remove_temp_files(temp_files):
     try:
         for temp in temp_files:
             os.remove(temp)
-    except OSError, e:
+    except OSError as e:
         print("Error: cannot remove file {0}".format(e), file=sys.stderr)
 
 
@@ -486,6 +486,14 @@ def extract_data(alignment_file):
     return data_aln
 
 
+def round_half_up(value, ndigits=2):
+    """Round like Python 2 round() (ties away from zero, on the exact binary
+    value of the float), Python 3 round() uses banker's rounding.
+    """
+    return float(Decimal(value).quantize(Decimal(1).scaleb(-ndigits),
+                                         rounding=ROUND_HALF_UP))
+
+
 def estimate_parameters(query, database, seq_template, seq_aln):
     """ Compute identity, similarity and coverage
     """
@@ -500,10 +508,10 @@ def estimate_parameters(query, database, seq_template, seq_aln):
     similar = 0.0
     s1 = seq_template.replace("-", "")
     s2 = seq_aln.replace("-", "")
-    for i in xrange(len(seq_template)):
+    for i in range(len(seq_template)):
         if(seq_template[i] == "-" or seq_aln[i] == "-"):
             pass
-        elif(seq_template[i] == seq_aln[i] and seq_template[i] is not "X"
+        elif(seq_template[i] == seq_aln[i] and seq_template[i] != "X"
              and seq_aln[i] != "X"):
             id_aa += 1.0
             aligned += 1.0
@@ -518,8 +526,8 @@ def estimate_parameters(query, database, seq_template, seq_aln):
     similarity = 100.0 * similar / float(min(len(s1), len(s2)))
     identity = 100.0 * id_aa / float(min(len(s1), len(s2)))
     coverage = 100.0 * aligned / float(max(len(s1), len(s2)))
-    return [query, database, len(s1), len(s2), round(identity, 2),
-            round(similarity,2), round(coverage, 2)]
+    return [query, database, len(s1), len(s2), round_half_up(identity, 2),
+            round_half_up(similarity, 2), round_half_up(coverage, 2)]
     #return {"query":query, "database":database, "identity":identity,
             #"similarity":similarity, "coverage":coverage,"query_len": len(s1),
             #"database_length":len(s2)}
@@ -554,9 +562,8 @@ def compute_sequence_properties(results, conf_data, path_clustalo, query,
                                query, database, listhomology, path_clustalo)
     print("Extraction done. {0} comparisons to do.".format(len(comparaison)))
     startTime = time.time()
-    pool = mp.Pool(processes=thread)
-    asyncResult = pool.map_async(align_sequences, comparaison)
-    result_list = asyncResult.get()
+    with mp.Pool(processes=thread) as pool:
+        result_list = pool.map(align_sequences, comparaison)
     #result_list = []
     #for comp in comparaison:
         #result_list += [align_sequences(comp)]
@@ -567,7 +574,7 @@ def compute_sequence_properties(results, conf_data, path_clustalo, query,
 def get_unique_element(data_list):
     """Get the unique elements in list
     """
-    return {}.fromkeys(data_list).keys()
+    return list(dict.fromkeys(data_list))
 
 def difference(lst1, lst2):
     return list(set(lst1)^set(lst2))
@@ -596,7 +603,7 @@ def get_sequence_length(fasta_file, listhomology):
             if interest:
                 sequence_length[header] = len(sequence)
                 interest = False
-            assert(len(sequence_length.keys()) == len(listhomology))
+            assert len(sequence_length) == len(listhomology)
     except IOError:
         sys.exit("Error cannot open {0}".format(fasta_file))
     except AssertionError:
@@ -607,13 +614,13 @@ def get_sequence_length(fasta_file, listhomology):
 
 
 def write_hit_length(results, selected, not_selected, sequence_length,
-                     output_file=None):
+                     output_file=None, soft="all"):
     """Write hit length
     """
     if not output_file:
-        output_file =  results + os.sep + soft + "_hit_length.tsv"
+        output_file = results + os.sep + soft + "_hit_length.tsv"
     try:
-        with open(output_file, "wt") as output:
+        with open(output_file, "wt", newline="") as output:
             output_writer = csv.writer(output,delimiter="\t")
             output_writer.writerow(["Hit", "Length", "Selected"])
             for element in selected:
@@ -644,7 +651,7 @@ def filter_sequence_length(results, fasta_file, listhomology, length_min,
         if select_min and select_max:
             selected.append(element)
     # Write hit homology
-    not_selected = set(listhomology) - set(selected)
+    not_selected = sorted(set(listhomology) - set(selected))
     output_file =  results + os.sep + soft + "_hit_length.tsv"
     print("Write hit sequence length in {0}".format(output_file))
     write_hit_length(results, selected, not_selected, sequence_length,
@@ -657,7 +664,7 @@ def write_check_data(results, result_dict, origin, nbest, selection=None):
     """
     output_file = results + os.sep + origin + "_hit_properties.tsv"
     try:
-        with open(output_file, "wt") as output:
+        with open(output_file, "wt", newline="") as output:
             output_writer = csv.writer(output, delimiter='\t')
             header = ["Reference", "Query", "Query_length", "Reference_length",
                       "Identity", "Similarity", "Coverage"]
@@ -681,10 +688,10 @@ def write_check_data(results, result_dict, origin, nbest, selection=None):
                     short_set = subset_data[0: nbest]
                 else:
                     short_set = subset_data
-                for hit in short_set:
-                    output_writer.writerows(short_set)
+                # (the Python 2 version wrote short_set len(short_set) times)
+                output_writer.writerows(short_set)
     except IOError:
-        sys.exit("Error : cannot open file {0}".format(output))
+        sys.exit("Error : cannot open file {0}".format(output_file))
 
 
 def order_dict(result_stat):
@@ -701,24 +708,24 @@ def order_dict(result_stat):
 
 def check_parameters(result_dict, element, idmin, idmax, simmin, simmax, covmin,
                      covmax):
-    for hit in result_dict[element]:
-        select_id_min = True
-        select_id_max = True
-        select_sim_min = True
-        select_sim_max = True
-        select_cov_min = True
-        select_cov_max = True
-        if idmin:
-            select_id_min = (hit[3] >= idmin)
-        if idmax:
-            select_id_max = (hit[3] <= idmax)
-        if idmin:
-            select_cov_min = (hit[5] >= covmin)
-        if idmax:
-            select_cov_max = (hit[5] <= covmax)
-        if(select_id_min and select_id_max
-            and select_cov_min and select_cov_max):
-            return True
+    """Check if one hit of element satisfies the identity/similarity/coverage
+    thresholds. hit = [reference, query_len, ref_len, identity, similarity,
+    coverage]
+    """
+    for hit in result_dict.get(element, []):
+        if idmin is not None and hit[3] < idmin:
+            continue
+        if idmax is not None and hit[3] > idmax:
+            continue
+        if simmin is not None and hit[4] < simmin:
+            continue
+        if simmax is not None and hit[4] > simmax:
+            continue
+        if covmin is not None and hit[5] < covmin:
+            continue
+        if covmax is not None and hit[5] > covmax:
+            continue
+        return True
     return False
 
 

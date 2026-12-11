@@ -1,0 +1,74 @@
+Predicted path:   /pcm/database/fos/ref_pdb/1LQK.pdb
+Experimental path:/pcm/database/fos/ref_pdb/1NPB.pdb
+_______________________________________________________________________________
+
+                                M  A  M  M  O  T  H
+
+               MAtching Molecular Models Obtained from THeory
+
+_______________________________________________________________________________
+
+-------------------
+ Input information
+-------------------
+Reading /pcm/database/fos/ref_pdb/1LQK.pdb  
+Reading /pcm/database/fos/ref_pdb/1NPB.pdb  
+Loading seq.sim. matrix
+-----------------------------
+       Input information     
+-----------------------------
+
+
+==> PREDICTION: 
+
+     Protein: 1LQKA
+     Number of residues: 134
+
+==> EXPERIMENT: 
+
+     Protein: 1NPBA
+     Number of residues: 140
+
+-----------------------------
+ Structural Alignment Scores 
+-----------------------------
+
+
+ PSI(1D) = 100.00  NSUP= 134  NORM= 134 RMS= 1.08 NSS= 134
+ PSI(3D) =  97.76  NSUP= 131  NORM= 134 RMS= 1.08
+ Sstr(LG)=    0.0  NALI= 131  NORM= 134 RMS= 1.08
+
+E-value= 0.0001494
+
+Z-score= 8.9584      -ln(E)= 8.8092
+TM-score= 0.9532     Seq.sim= 2.986
+
+-----------------------------
+  Final Structural Alignment 
+-----------------------------
+
+
+           **************************************************
+Prediction MLTGLNHLTLAVADLPASIAFYRDLLGFRLEARWDQGAYLELGSLWLCLS
+Prediction --------------------------------------------------
+           ||||||||||||||||||||||||||||||||||||||||||||||||||
+Experiment --------------------------------------------------
+Experiment MLQSLNHLTLAVSDLQKSVTFWHELLGLTLHARWNTGAYLTCGDLWVCLS
+           **************************************************
+
+           ******     ************************************ **
+Prediction REPQYGGP---AADYTHYAFGIAAADFARFAAQLRAHGVREWKQNRSEGD
+Prediction --------...---------------------------------------
+           ||||||||   |||||||||||||||||||||||||||||||||||||||
+Experiment --------------------------------------------------
+Experiment YDEARQYVPPQESDYTHYAFTVAEEDFEPLSQRLEQAGVTIWKQNKSEGA
+           ******     ************************************ **
+
+           *************************************   
+Prediction SFYFLDPDGHRLEAHVGDLRSRLAACRQAPYAGMRFA---
+Prediction -------------------------------------...
+           |||||||||||||||||||||||||||||||||||||   
+Experiment ----------------------------------------
+Experiment SFYFLDPDGHKLELHVGSLAARLAACREKPYAGMVFTSDE
+           *************************************   
+

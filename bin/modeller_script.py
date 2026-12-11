@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 #    This program is free software: you can redistribute it and/or modify
 #    it under the terms of the GNU General Public License as published by
@@ -14,12 +14,13 @@
 """Run modeling with modeller."""
 
 
-from __future__ import print_function
 import argparse
-import ConfigParser
+import configparser
 import os
 import sys
-import urllib2
+import time
+import urllib.request
+import urllib.error
 import subprocess
 import re
 import csv
@@ -47,8 +48,10 @@ except ImportError:
 try:
     from MyModel import RestraintModel
 except ImportError:
-    sys.exit("modeller_script need to import MyModel.py, leave it in the same "
-             "directory as modeller_script.py")
+    RestraintModel = None
+    if MODELLER:
+        sys.exit("modeller_script need to import MyModel.py, leave it in the "
+                 "same directory as modeller_script.py")
 try:
     import matplotlib
     matplotlib.use('Agg')
@@ -62,13 +65,23 @@ except ImportError:
 
 
 __author__ = "Amine Ghozlane"
-__copyright__ = "Copyright 2014, INRA"
-__credits__ = ["Amine Ghozlane", "Joseph Rebehmed", "Alexandre G. de Brevern"]
+__copyright__ = "Copyright 2020, Institut Pasteur"
+__credits__ = ["Amine Ghozlane"]
 __license__ = "GPL"
 __version__ = "1.0.0"
 __maintainer__ = "Amine Ghozlane"
-__email__ = "amine.ghozlane@jouy.inra.fr"
+__email__ = "amine.ghozlane@pasteur.fr"
 __status__ = "Developpement"
+
+# Download URL of PDB files (the legacy http://www.rcsb.org/pdb/files/ is
+# deprecated)
+PDB_DOWNLOAD_URL = "https://files.rcsb.org/download/"
+# Timeout (s) of the web requests
+HTTP_TIMEOUT = 120
+# Number of attempts and initial waiting time (s) for prosa web service
+# (6 attempts: waits of 5, 10, 20, 40 and 80s between them)
+PROSA_ATTEMPTS = 6
+PROSA_FIRST_WAIT = 5
 
 
 class ModelingConfig:
@@ -83,7 +96,7 @@ class ModelingConfig:
         """
         self.hdict = {}
         self.phyconfig_file = '{0}modelingconfig.cfg'.format(results)
-        self.config = ConfigParser.RawConfigParser()
+        self.config = configparser.RawConfigParser()
         if(config_file is not None):
             self.phyconfig_file = config_file
             self.readconfig()
@@ -104,6 +117,9 @@ class ModelingConfig:
         # Get parameter value
         self.hdict["download_url"] = self.config.get('PDB_config',
                                                      'download_url')
+        # Upgrade old configuration files pointing to the dead URL
+        if "rcsb.org/pdb/files" in self.hdict["download_url"]:
+            self.hdict["download_url"] = PDB_DOWNLOAD_URL
         self.hdict["hhsearch"] = self.config.get('PDB_config', 'hhsearch')
         self.hdict["psiblast"] = self.config.get('PDB_config', 'psiblast')
         self.hdict["blastp"] = self.config.get('PDB_config', 'blastp')
@@ -122,6 +138,8 @@ class ModelingConfig:
                                                 'psipred')
         self.hdict["procheck"] = self.config.get('Checking_config',
                                                  'procheck')
+        self.hdict["mypmfs"] = self.config.get('Checking_config',
+                                                 'mypmfs')
         self.hdict["prosa"] = self.config.get('Checking_config', 'prosa')
         self.hdict["proq"] = self.config.get('Checking_config', 'proq')
         self.hdict["proq_psipred"] = self.config.get('Checking_config',
@@ -130,6 +148,8 @@ class ModelingConfig:
                                                    'proq_alone')
         self.hdict["verify3D"] = self.config.get('Checking_config',
                                                  'verify3D')
+        self.hdict["mypmfs"] = self.config.get('Checking_config',
+                                                 'mypmfs')
 
     def writeconfig(self):
         """Write modeling config
@@ -138,8 +158,7 @@ class ModelingConfig:
 #         self.config.set("PDB_config", "hhmake",
 #                         "%path_softhhsearch -i %multifasta  -d %database "
 #                         "-cpu %proc -o %output")
-        self.config.set("PDB_config", "download_url",
-                        "http://www.rcsb.org/pdb/files/")
+        self.config.set("PDB_config", "download_url", PDB_DOWNLOAD_URL)
         self.config.set("PDB_config", "hhsearch", "%path_softhhsearch "
                         "-i %multifasta  -d %database -cpu %proc -o %output")
         self.config.set("PDB_config", "psiblast", "%path_softpsiblast "
@@ -167,11 +186,13 @@ class ModelingConfig:
                         "-n_core %proc")
         self.config.add_section('Secondary_structure_config')
         self.config.set('Secondary_structure_config', 'psipred',
-                        "%path_softrunpsipred %fasta")
+                        "%path_softrunpsipred %fasta %proc")
         # -mode 3dcoffee -template_file %pdb
         self.config.add_section('Checking_config')
         self.config.set('Checking_config', 'procheck',
-                        "%path_softprocheck.scr %pdb 1.5")
+                        "%path_softprocheck.scr %pdb 1.5 > %output")
+        self.config.set('Checking_config', 'mypmfs',    
+                        "%path_softscoring -i %pdb -d %database -e %output")
         self.config.set('Checking_config', 'proq',
                         "http://www.sbc.su.se/~bjornw/ProQ/ProQ.cgi")
         self.config.set('Checking_config', 'proq_psipred',
@@ -196,7 +217,7 @@ class FullPaths(argparse.Action):
     """Expand user- and relative-paths"""
     def __call__(self, parser, namespace, values, option_string=None):
         # If false then its a list
-        if not isinstance(values, basestring):
+        if not isinstance(values, str):
             out = []
             for val in values:
                 if os.path.isfile(val):
@@ -292,9 +313,10 @@ def get_arguments():
     parser.add_argument('-p', dest='pdb', type=str, nargs='+',
                         action=FullPaths,
                         help="List of pdb files or codes to use as template.")
-    parser.add_argument('-pr', dest='pdb_repository', type=isdir, default=None,
+    parser.add_argument('-pr', dest='pdb_repository', type=isdir, 
                         action=FullPaths,
-                        help="Indicate the path to a cleaned pdb directory.")
+                        help="Indicate the path to a cleaned pdb directory "
+                        "(default /usr/local/bin/database/cleaned_pdb/).")
     parser.add_argument('-pi', dest='pdb_identification', type=str,
                         nargs='+', default=None,
                         choices=["hhsearch", "psiblast",
@@ -335,6 +357,8 @@ def get_arguments():
                         help="Indicate the models for which hetero-atom "
                         "residue(s) should be added to the alignment "
                         "software (choose model + templates).")
+    parser.add_argument('-psi', dest='run_psipred', action="store_true",
+                        default=False, help='Run Psipred software.')
     parser.add_argument('-j', dest='path_psipred', type=isdir, default=None,
                         action=FullPaths, help='Path to Psipred software.')
     parser.add_argument('-d', dest='psipred', type=isfile, default=None,
@@ -346,15 +370,19 @@ def get_arguments():
                         '(0-9 - default = >7).')
     parser.add_argument('-s', dest='structure_check', type=str, nargs='+',
                         choices=["procheck", "proq", "prosa",
-                                 "verify3D", "proq_standalone"],
+                                 "verify3D", "proq_standalone", "mypmfs"],
                         default=["procheck", "proq", "prosa", "verify3D"],
                         help='Select software for structure checking '
                         '(ProQ significance is enhanced with psipred '
                         'results - do not require ProQ and ProQ standalone).')
+    parser.add_argument('-smypmfs', dest='training_data', type=isdir,
+                        action=FullPaths,
+                        help='Mypmfs training directory (required if mypmfs '
+                        'structure checking enabled).')
     parser.add_argument('-k', dest='path_check', type=isdir, default=[],
                         action=FullPaths, nargs="+",
-                        help='Indicate the path to procheck/proq softwares'
-                              '- if both are used first procheck, next proq.')
+                        help='Indicate the path to procheck/proq/mypmfs softwares'
+                              '- if both are used first procheck, next proq and mypmfs.')
     parser.add_argument('-sb', dest='number_best', type=int, default=1,
                         help='Select number of models for verification'
                         '(from the best model according to dope score - '
@@ -409,11 +437,12 @@ def extract_elements(template_search_file, regex_text, order):
     except IOError:
         sys.exit("Error cannot open {0}".format(template_search_file))
     except ValueError:
-        sys.exit("Error cannot convert to interger "
+        sys.exit("Error cannot convert to integer "
                  "{0}".format(match.group(order[1])))
     except AssertionError:
-        sys.exit("No template have been identified in "
-                 "{0}".format(template_search_file))
+        print("No template have been identified in "
+                 "{0}".format(template_search_file), file=sys.stderr)
+        sys.exit(0)
     return elements
 
 
@@ -431,7 +460,7 @@ def identify_template(conf_data, multifasta_file, thread, pdb_identification,
     if(len(pdb_identification_database) != len(pdb_identification)):
         sys.exit("Please specify explicitly for each software a database "
                  "to explore")
-    for i in xrange(len(pdb_identification)):
+    for i in range(len(pdb_identification)):
         output = (results + pdb_identification[i] + "_"
                   + ".".join(os.path.basename(multifasta_file).split(".")[:-1])
                   + "_output.txt")
@@ -441,28 +470,28 @@ def identify_template(conf_data, multifasta_file, thread, pdb_identification,
                                   pdb_identification_database[i]))
         # Get elements
         if(pdb_identification[i] == "hhsearch"):
-            elements = extract_elements(output, "\s*[0-9]+\s+(\w+)\_[A-Z].+"
-                                        "\s+[0-9\.]+\s+(\S+)\s+" + "\S+\s+" * 6
-                                        + "\([0-9]+\)",
+            elements = extract_elements(output, r"\s*[0-9]+\s+(\w+)\_[A-Z].+"
+                                        r"\s+[0-9\.]+\s+(\S+)\s+" + r"\S+\s+" * 6
+                                        + r"\([0-9]+\)",
                                         [1, 2])
             # "\(([0-9]+)\)"
         elif(pdb_identification[i] == "psiblast"):
             # "\w+\s+.+\|(\w+)\|[A-Z]\s+.+\s+(\S+)"
             # "\s+[0-9.]+{0}".format(os.linesep)
             elements = extract_elements(output,
-                                        "\S+\s+(\w+)\s+.+\s+(\S+)"
-                                        "\s+[0-9.]+{0}".format(os.linesep),
+                                        r"\S+\s+(\w+)\s+.+\s+(\S+)"
+                                        r"\s+[0-9.]+{0}".format(os.linesep),
                                         [1, 2])
         elif(pdb_identification[i] == "blastp"):
             # "\w+\s+.+\|(\w+)\|[A-Z]\s+.+\s+(\S+)"
             # "\s+[0-9.]+{0}".format(os.linesep)
             elements = extract_elements(output,
-                                        "\S+\s+(\w+)\s+.+\s+(\S+)"
-                                        "\s+[0-9.]+{0}".format(os.linesep),
+                                        r"\S+\s+(\w+)\s+.+\s+(\S+)"
+                                        r"\s+[0-9.]+{0}".format(os.linesep),
                                         [1, 2])
         elif(pdb_identification[i] == "jackhmmer"):
             elements = extract_elements(output,
-                                        "^\+\s+(\S+)\s+.+\|(\w+)\|[A-Z]",
+                                        r"^\+\s+(\S+)\s+.+\|(\w+)\|[A-Z]",
                                         [2, 1])
         # Select PDB
         if (number_best_pdb_identification < 0):
@@ -488,18 +517,41 @@ def download_pdb(conf_data, pdb, results):
     """
     # Open our local file for writing
     outfilename = results + pdb + ".pdb"
+    url = conf_data.hdict["download_url"] + pdb.upper() + ".pdb"
     try:
-        rscb = urllib2.urlopen(conf_data.hdict["download_url"] + pdb + ".pdb")
-        with open(outfilename, "wt") as local_file:
-            local_file.write(rscb.read())
-    except urllib2.HTTPError, errormes:
-        print ("HTTP Error:", errormes.code, pdb, file=sys.stderr)
-    except urllib2.URLError, errormes:
-        print ("URL Error:", errormes.reason, pdb, file=sys.stderr)
-    except IOError:
-        print("Something went wrong with {0}".format(outfilename),
+        with urllib.request.urlopen(url, timeout=HTTP_TIMEOUT) as rscb:
+            content = rscb.read()
+        with open(outfilename, "wb") as local_file:
+            local_file.write(content)
+    except urllib.error.HTTPError as errormes:
+        print("HTTP Error:", errormes.code, pdb, url, file=sys.stderr)
+    except urllib.error.URLError as errormes:
+        print("URL Error:", errormes.reason, pdb, url, file=sys.stderr)
+    except OSError as errormes:
+        print("Something went wrong with {0}: {1}".format(outfilename,
+                                                         errormes),
               file=sys.stderr)
     return outfilename
+
+
+def find_cleaned_pdb(pdb_repository, pdb):
+    """Look for a PDB code in the cleaned PDB repository.
+       The lookup tries the exact name, then the upper-case and lower-case
+       versions of the code (the repository holds one copy per ID, mostly
+       upper-case, while sequence headers may use either case).
+     :Parameters:
+        pdb_repository: Path to the cleaned PDB directory (ends with os.sep)
+        pdb: PDB code
+     Returns:
+        Path to the PDB file or None
+    """
+    if not pdb_repository:
+        return None
+    for name in get_unique([pdb, pdb.upper(), pdb.lower()]):
+        cleaned_pdb = pdb_repository + name + ".pdb"
+        if os.path.isfile(cleaned_pdb):
+            return cleaned_pdb
+    return None
 
 
 def get_pdb(conf_data, pdb_list, pdb_repository, results):
@@ -515,13 +567,9 @@ def get_pdb(conf_data, pdb_list, pdb_repository, results):
         # Download corresponding pdb
         if not pdb.endswith('.pdb') or not os.path.isfile(pdb):
             pdb_codes += [os.path.basename(pdb).split(".")[0]]
-            # If None, put empty string
-            if pdb_repository:
-                cleaned_pdb = pdb_repository + pdb + ".pdb"
-                if os.path.isfile(cleaned_pdb):
-                    pdb_files += [cleaned_pdb]
-                else:
-                    pdb_files += [download_pdb(conf_data, pdb, results)]
+            cleaned_pdb = find_cleaned_pdb(pdb_repository, pdb)
+            if cleaned_pdb:
+                pdb_files += [cleaned_pdb]
             else:
                 pdb_files += [download_pdb(conf_data, pdb, results)]
         # Correspond to a PDB file
@@ -537,15 +585,16 @@ def run_command(cmd):
           cmd: Command to run
     """
     try:
-        # execute the command line
+        # execute the command line (shell syntax: the configuration templates
+        # contain redirections)
         retcode = subprocess.call(cmd, shell=True)
-        # Case of no return
-        if retcode is None:
-            sys.exit("Child was terminated")
-    except OSError as error:
-        sys.exit("Execution failed: {0}".format(error))
-    except:
-        sys.exit("There is something wrong with the command: {0}".format(cmd))
+    except (OSError, ValueError) as error:
+        sys.exit("Execution failed: {0}{1}{2}".format(error, os.linesep, cmd))
+    # Non-zero return codes are logged but not fatal (historical behaviour)
+    if retcode != 0:
+        print("Warning: command returned {0}: {1}".format(retcode, cmd),
+              file=sys.stderr)
+    return retcode
 
 
 def replace_motif(build_command, path_soft, multifasta_file, pdb_files,
@@ -599,8 +648,8 @@ def check_format(aln_data, pdb_codes):
     ens = ["P1", "F1", "DL", "DC", "RL", "RC", "XX"]
     data = {}
     pdb_elements = pdb_codes[:]
-    regex_suite = (re.compile(r"^>" + "|".join([i + ";([\w-]+)"for i in ens])),
-                   re.compile(r"^([sequence|structureX]:[\w-]+" + ":\S+" * 8
+    regex_suite = (re.compile(r"^>" + "|".join([i + r";([\w-]+)" for i in ens])),
+                   re.compile(r"^([sequence|structureX]:[\w-]+" + r":\S+" * 8
                               + ")"),
                    re.compile(r"([\w*-]+{0})".format(os.linesep)))
     for line in aln_data:
@@ -697,7 +746,7 @@ def adjust_PIR_format(aln_pir_file, data_dict, pdb_codes, pdb_files,
                         data_dict[element][1][end_aln_posit:], os.linesep))
                 het_atm_flag = True
     except IOError:
-        sys.exit("Error cannot open {0}".format())
+        sys.exit("Error cannot open {0}".format(output_file))
     assert(structure_present)
     return output_file
 
@@ -1041,7 +1090,7 @@ def get_parallel(process):
       List of worker
     """
     job_worker = job()
-    for i in xrange(0, process):
+    for _ in range(0, process):
         job_worker.append(local_slave())
     return job_worker
 
@@ -1050,7 +1099,7 @@ def write_extract_fasta(multifasta_data, model):
     """
     """
     if len(multifasta_data) == 1 and not model:
-        model = multifasta_data.keys()[0]
+        model = next(iter(multifasta_data))
         print("Warning model name is not indicated.{0}\"{1}\" "
               "sequence is considered for psipred"
               " prediction".format(os.linesep, model))
@@ -1068,18 +1117,18 @@ def write_extract_fasta(multifasta_data, model):
         sys.exit("Error cannot open {0}".format(out_file))
     except KeyError:
         sys.exit("The program has failed to extract the fasta sequence of "
-                 ".{1}Check the multifasta file.".format(os.linesep))
+                 "{0}.{1}Check the multifasta file.".format(model, os.linesep))
     return out_file
 
 
 def run_secondary_structure_pred(conf_data, multifasta_file, model,
-                                 path_psipred):
+                                 path_psipred, thread):
     """
     """
     multifasta_data = get_multifasta_data(multifasta_file)
     fasta_file = write_extract_fasta(multifasta_data, model)
     run_command(replace_motif(conf_data.hdict['psipred'], path_psipred, "", "",
-                              "", "", "", fasta_file, ""))
+                              "", thread, "", fasta_file, ""))
     return fasta_file.replace(".fasta", ".horiz")
 
 
@@ -1105,7 +1154,7 @@ def load_psipred(psipred_file):
                 match_conf = regex_conf.match(line)
                 match_pred = regex_pred.match(line)
                 if match_conf:
-                    conf += map(int, match_conf.group(1))
+                    conf += [int(val) for val in match_conf.group(1)]
                 elif match_pred:
                     pred += list(match_pred.group(1))
     except IOError:
@@ -1127,7 +1176,7 @@ def cluster_psipred(conf, pred, limit_confidence):
     """
     psipred_clusters = []
     struct = None
-    for i in xrange(len(pred)):
+    for i in range(len(pred)):
         if(conf[i] >= limit_confidence and pred[i] in "HE" and not struct):
             struct = ["", 0, 0]
             struct[0] = pred[i]
@@ -1204,11 +1253,11 @@ def summary_data(data, results, sessionid):
     """
     summary_file = (results + "modeller_summary_" + str(sessionid) + ".csv")
     try:
-        with open(summary_file, "wt") as out:
+        with open(summary_file, "wt", newline="") as out:
             writer = csv.writer(out, delimiter='\t')
             writer.writerow(["Model", "molpdf", "DOPE score",
                              "Normalized DOPE score", "GA341 score"])
-            for i in xrange(len(data)):
+            for i in range(len(data)):
                 writer.writerow([data[i]["name"], data[i]["molpdf"],
                                  data[i]["DOPE score"],
                                  data[i]["Normalized DOPE score"],
@@ -1225,9 +1274,9 @@ def save_general_data(atm, results, sessionid):
        sessionid: ID number
     """
     # Get converged models
-    ok_models = filter(lambda x: x['failure'] is None, atm.outputs)
-    # Rank the models by molpdf score
-    ok_models.sort(lambda a, b: cmp(a["DOPE score"], b["DOPE score"]))
+    ok_models = [x for x in atm.outputs if x['failure'] is None]
+    # Rank the models by DOPE score
+    ok_models.sort(key=lambda x: x["DOPE score"])
     # Barplot Dope score of each ok models
     if MATPLOTLIB:
         histplot([i["DOPE score"] for i in ok_models],
@@ -1242,7 +1291,7 @@ def insert_gaps(vals, seq):
     """
     # Insert gaps into the profile corresponding to those in seq:
     for n, res in enumerate(seq.residues):
-        for gap in xrange(res.get_leading_gaps()):
+        for _ in range(res.get_leading_gaps()):
             vals.insert(n, None)
     # Add a gap at position '0', so that we effectively count from 1:
     vals.insert(0, None)
@@ -1316,11 +1365,19 @@ def load_profiles(pdb_files, pdb_codes, alignment_file, process, results,
     """
     list_run = [[pdb_files[i], (results + pdb_codes[i] + '.profile'),
                  alignment_file, templates_files]
-                for i in xrange(len(pdb_files))]
-    pool = mp.Pool(processes=process)
-    asyncResult = pool.map_async(compute_profile, list_run)
-    profile = asyncResult.get()
+                for i in range(len(pdb_files))]
+    with mp.Pool(processes=process) as pool:
+        profile = pool.map(compute_profile, list_run)
     return [i[0] for i in profile], [i[1] for i in profile]
+
+
+def get_colormap(name):
+    """Get a matplotlib colormap (cm.get_cmap was removed in matplotlib 3.9)
+    """
+    try:
+        return matplotlib.colormaps[name]
+    except AttributeError:
+        return cm.get_cmap(name)
 
 
 def plot_DOPE_profile(list_template, list_model, list_model_files, sessionid,
@@ -1328,10 +1385,10 @@ def plot_DOPE_profile(list_template, list_model, list_model_files, sessionid,
     """Plot the dope result for each residue of each model
     """
     # Get color map
-    color_map = cm.get_cmap('gist_rainbow')
+    color_map = get_colormap('gist_rainbow')
     colors = [color_map(1. * i / len(list_model))
-              for i in xrange(len(list_model))]
-    for t in xrange(len(list_template)):
+              for i in range(len(list_model))]
+    for t in range(len(list_template)):
         # Plot the template and model profiles in the same plot for comparison:
         fig = plt.figure(figsize=(20, 7))
         ax1 = fig.add_subplot(1, 1, 1)
@@ -1343,14 +1400,14 @@ def plot_DOPE_profile(list_template, list_model, list_model_files, sessionid,
         temp_col = ax1.plot(list_template[t], color="green", linewidth=1,
                             label='Template')
         # Plot models
-        for i in xrange(len(list_model)):
+        for i in range(len(list_model)):
             model_col = ax1.plot(list_model[i], color=colors[i], linewidth=1,
                                  label='Model')
         if(len(list_model_files) <= 10):
             ax1.legend([pdb_codes[t]] +
                        [(os.path.basename(list_model_files[i]).split(".")[0]
                          + "_{0}".format(i + 1))
-                        for i in xrange(len(list_model_files))],
+                        for i in range(len(list_model_files))],
                        loc="upper center", numpoints=1,
                        bbox_to_anchor=(0.5, 1.12),
                        ncol=3, fancybox=True, shadow=True)
@@ -1377,9 +1434,9 @@ def plot_DOPE_profile_all(list_template, list_model, list_model_files,
     """Plot the dope result for each residue of each model
     """
     # Get color map
-    color_map = cm.get_cmap('gist_rainbow')
+    color_map = get_colormap('gist_rainbow')
     colors = [color_map(1. * i / (len(list_model) + len(list_template)))
-              for i in xrange(len(list_model) + len(list_template))]
+              for i in range(len(list_model) + len(list_template))]
     # Plot the template and model profiles in the same plot for comparison:
     fig = plt.figure(figsize=(20, 7))
     ax1 = fig.add_subplot(1, 1, 1)
@@ -1387,19 +1444,19 @@ def plot_DOPE_profile_all(list_template, list_model, list_model_files,
     ax1.set_ylabel('DOPE score per-residue')
     if len(list_model) > 0:
         ax1.set_xlim(0, len(list_model[0]))
-    for t in xrange(len(list_template)):
+    for t in range(len(list_template)):
         # Plot templates
         temp_col = ax1.plot(list_template[t], color=colors[t], linewidth=1,
                             label='Template')
         # Plot models
-    for i in xrange(len(list_model)):
+    for i in range(len(list_model)):
         model_col = ax1.plot(list_model[i], color=colors[t + i + 1],
                              linewidth=1, label='Model')
     if(len(list_model_files) <= 10):
         ax1.legend(pdb_codes +
                    [(os.path.basename(list_model_files[i]).split(".")[0]
                      + "_{0}".format(i + 1))
-                    for i in xrange(len(list_model_files))],
+                    for i in range(len(list_model_files))],
                    loc="upper center", numpoints=1,
                    bbox_to_anchor=(0.5, 1.12),
                    ncol=3, fancybox=True, shadow=True)
@@ -1433,13 +1490,13 @@ def plot_partial_DOPE_profile(list_template, list_model, list_model_files,
         results: Output path
     """
     # Plot templates
-    for i in xrange(len(list_template)):
+    for i in range(len(list_template)):
         middle = math.ceil(len(list_template[i]) / 2.0)
         part = [[0, int(middle)]]
         part += [[int(middle) + 1, len(list_template[i])]]
         for e in part:
             # Plot models
-            for j in xrange(len(list_model)):
+            for j in range(len(list_model)):
                 dist = abs(len(list_model[j]) - len(list_template[i]))
                 if(len(list_model[j]) < len(list_template[i])):
                     list_model[j] += list_template[i][-dist:]
@@ -1488,7 +1545,7 @@ def compute_delta_DOPE(template_profile, list_model_profile):
             template_profile += model_profile[-dist:]
         assert(len(model_profile) == len(template_profile))
         profile = []
-        for i in xrange(len(model_profile)):
+        for i in range(len(model_profile)):
             if(model_profile[i] and template_profile[i]):
                 profile.append(model_profile[i] - template_profile[i])
             else:
@@ -1508,7 +1565,7 @@ def plot_delta_DOPE_profile(list_delta_dope, list_model_files,
         template_pdb: List of template PDB file
     """
     # Plot models
-    for i in xrange(len(list_delta_dope)):
+    for i in range(len(list_delta_dope)):
         # Plot the template and model profiles in the same plot for comparison:
         fig = plt.figure(figsize=(20, 7))
         ax1 = fig.add_subplot(1, 1, 1)
@@ -1539,8 +1596,8 @@ def get_unique_no_order(seq):
      :Parameters:
            seq: List of elements
     """
-    # Not order preserving
-    return {}.fromkeys(seq).keys()
+    # Not order preserving in Python 2, insertion order in Python 3
+    return list(dict.fromkeys(seq))
 
 
 def get_sequence(pdb_file):
@@ -1576,14 +1633,14 @@ def save_delta_DOPE_profile(list_model_files, list_model_profile,
     try:
         for mod in list_model_files:
             seq_pdb = get_sequence(mod)
-            for i in xrange(len(list_delta_dope)):
+            for i in range(len(list_delta_dope)):
                 num = 0
                 model_name = ".".join(
                     os.path.basename(list_model_files[i]).split(".")[:-1])
                 output_file = (results + os.sep + template_pdb + "_" +
                                model_name + ".delta_dope_profile")
                 with open(output_file, "wt") as output:
-                    for j in xrange(len(list_delta_dope[i])):
+                    for j in range(len(list_delta_dope[i])):
                         if(list_model_profile[i][j] and num < len(seq_pdb)):
                             if list_delta_dope[i][j]:
                                 output.write("{0}\t{1}{2}".format(
@@ -1607,7 +1664,7 @@ def load_summary(summary_file):
         with open(summary_file, "rt") as summary:
             summary_reader = csv.reader(summary, delimiter='\t')
             # Pass head
-            summary_reader.next()
+            next(summary_reader)
             for line in summary_reader:
                 if(len(line) == 5):
                     summary_data[line[0]] = [float(val) for val in line[1:]]
@@ -1623,7 +1680,7 @@ def save_picture(urlfile, output_file):
     """Download and save the picture
     """
     try:
-        request = requests.get(urlfile, verify=False)
+        request = requests.get(urlfile, timeout=HTTP_TIMEOUT)
         with open(output_file, "wb") as output_image:
             for block in request.iter_content(1024):
                 if not block:
@@ -1636,16 +1693,20 @@ def save_picture(urlfile, output_file):
 def run_proq(website_path, pred, pdb):
     """Run ProQ
     """
+    maxsub = 0.0
+    lgscore = 0.0
     # Set PDB file
     try:
-        with open(pdb, 'rt') as pdb_sent:
+        with open(pdb, 'rb') as pdb_sent:
             files = {'pdbfile': pdb_sent}
             # Send PDB file
             if pred:
                 req = requests.post(website_path, files=files,
-                                    data={'ss': "".join(pred)})
+                                    data={'ss': "".join(pred)},
+                                    timeout=HTTP_TIMEOUT)
             else:
-                req = requests.post(website_path, files=files)
+                req = requests.post(website_path, files=files,
+                                    timeout=HTTP_TIMEOUT)
         assert(req.status_code == requests.codes.ok)
     except IOError:
         sys.exit("Error cannot open {0}".format(pdb))
@@ -1659,54 +1720,90 @@ def run_proq(website_path, pred, pdb):
                                            ": <b>")[1].split("</b><BR>")[0])
         else:
             sys.exit("No data received from ProQ")
-    except ValueError:
+    except (ValueError, IndexError):
         sys.exit("Something went wrong with {0}".format(pdb))
     return [pdb, maxsub, lgscore]
 
 
-def run_prosa(website_path, pdb, results):
-    """Run prosa
+def query_prosa(website_path, pdb):
+    """Send a PDB file to the prosa web server
+     :Parameters:
+      website_path: Url of prosa web service (ends with /)
+      pdb: Path to the PDB file
+     Returns:
+      HTTP status code and text of the answer
     """
-    zscore = None
-    path_hrplot = None
-    path_eplot = None
     # Set cache properties
     payload = {'max_file_size': '26214400', "maxlength": '26214400'}
-    # Set PDB file
     try:
         # "action":"/prosa.phb"
-        with open(pdb, 'rt') as pdb_sent:
+        with open(pdb, 'rb') as pdb_sent:
             files = {'userfile': pdb_sent}
             # Send PDB file
             req = requests.post(website_path + "prosa.php", files=files,
-                                data=payload, verify=False)
-        assert(req.status_code == requests.codes.ok)
+                                data=payload, timeout=HTTP_TIMEOUT)
     except IOError:
         sys.exit("Error cannot open {0}".format(pdb))
-    except AssertionError:
-        sys.exit("Something went wrong with {0}".format(pdb))
-    try:
-        if (req.text):
-            zscore = float(req.text.split("<span class='zscore'>")[1]
-                           .split("</span>")[0])
-            path_hrplot = req.text.split("<a href='upload/")[1].split(
-                                                                "' alt='")[0]
-            #Warning file cannot be dowloaded anymore
-            #path_eplot = req.text.split("<img src='upload/")[2].split(
-                                                                #"' alt='")[0]
-        else:
-            sys.exit("No data received from verify3D")
-    except ValueError:
-        sys.exit("Something went wrong with {0}".format(pdb))
+    return req.status_code, req.text
+
+
+def parse_prosa(prosa_html):
+    """Extract the z-score and the path to the plot from prosa answer
+     :Parameters:
+      prosa_html: Text of prosa answer
+     Returns:
+      zscore (float), path_hrplot (str)
+     Raises:
+      IndexError if the answer does not contain the result (yet)
+      ValueError if the z-score is not a number
+    """
+    zscore = float(prosa_html.split("<span class='zscore'>")[1]
+                   .split("</span>")[0])
+    path_hrplot = prosa_html.split("<a href='upload/")[1].split(
+                                                            "' alt='")[0]
+    # Warning file cannot be dowloaded anymore
+    # path_eplot = prosa_html.split("<img src='upload/")[2].split(
+    #                                                        "' alt='")[0]
+    return zscore, path_hrplot
+
+
+def run_prosa(website_path, pdb, results, attempts=PROSA_ATTEMPTS,
+              first_wait=PROSA_FIRST_WAIT):
+    """Run prosa
+     The web service sometimes answers without the result: the request is
+     sent again (bounded number of attempts, exponential waiting time),
+     then the program exits with an error.
+    """
+    zscore = None
+    path_hrplot = None
+    wait = first_wait
+    for attempt in range(1, attempts + 1):
+        status_code, text = query_prosa(website_path, pdb)
+        if status_code == requests.codes.ok and not text:
+            sys.exit("No data received from prosa")
+        try:
+            if status_code != requests.codes.ok:
+                raise IndexError("HTTP status {0}".format(status_code))
+            zscore, path_hrplot = parse_prosa(text)
+            break
+        except ValueError:
+            sys.exit("Something went wrong with {0}".format(pdb))
+        except IndexError:
+            if attempt == attempts:
+                sys.exit("Error: prosa ({0}) did not return a z-score for {1} "
+                         "after {2} attempts".format(website_path, pdb,
+                                                     attempts))
+            # Maybe too fast for prosa, lets retry
+            print("Data not received from prosa for {0} (attempt {1}/{2}), "
+                  "retry in {3}s".format(pdb, attempt, attempts, wait),
+                  file=sys.stderr)
+            time.sleep(wait)
+            wait *= 2
     # Download profile picture
     if(path_hrplot):
         save_picture(website_path + "upload/" + path_hrplot,
                      results + "prosa_hrplot_" +
                      ".".join(os.path.basename(pdb).split(".")[:-1]) + ".png")
-    #if(path_eplot):
-    #    save_picture(website_path + "upload/" + path_eplot,
-    #                 results + "prosa_eplot_" +
-    #                 ".".join(os.path.basename(pdb).split(".")[:-1]) + ".png")
     return [pdb, zscore]
 
 
@@ -1745,13 +1842,13 @@ def run_verify3D(website_path, pdb, results):
     payload = {'MAX_FILE_SIZE': '1073741824', 'pagestatus': 'sendit'}
     # Set PDB file
     try:
-        with open(pdb, 'rt') as pdb_sent:
+        with open(pdb, 'rb') as pdb_sent:
             files = {'pdbfile': pdb_sent}
             # Indicate original page
             headers = {'referer': website_path}
             # Send PDB file
             req = requests.post(website_path, data=payload, files=files,
-                                headers=headers)
+                                headers=headers, timeout=HTTP_TIMEOUT)
         assert(req.status_code == requests.codes.ok)
     except IOError:
         sys.exit("Error cannot open {0}".format(pdb))
@@ -1767,10 +1864,10 @@ def run_verify3D(website_path, pdb, results):
                      + ".png")
         # Download raw score
         req2 = requests.get(website_path + "temp/raw" + ver + ".dat?",
-                            headers=headers)
+                            headers=headers, timeout=HTTP_TIMEOUT)
         # Download average score
         req3 = requests.get(website_path + "temp/avg" + ver + ".dat?",
-                            headers=headers)
+                            headers=headers, timeout=HTTP_TIMEOUT)
     else:
         sys.exit("No data received from verify3D")
 
@@ -1814,19 +1911,40 @@ def parse_proq(proq_result):
                     lgscore = float(lgscore_match.group(1))
                 elif maxsub_match:
                     maxsub = float(maxsub_match.group(1))
-            assert(lgscore != None and maxsub != None)
+            assert lgscore is not None and maxsub is not None
     except IOError:
         sys.exit("Error cannot open {0}".format(proq_result))
     except ValueError:
         sys.exit("Bad casting with line : {0}".format(line))
     except AssertionError:
-        sys.exit("The program has failed to parse proq result:"
-                 "{0}".format(proq_result))
+        print("The program has failed to parse proq result:"
+              "{0}".format(proq_result), file=sys.stderr)
     return [maxsub, lgscore]
 
 
+def parse_mypfms(mypmfs_result):
+    """Parse mypmfs result
+    """
+    mypmfs_regex = re.compile(r"^Pseudo-energy\s+=\s+(\S+)")
+    mypmfs_score = None
+    try:
+        with open(mypmfs_result, "rt") as mypmfs:
+            for line in mypmfs:
+                mypmfs_match = mypmfs_regex.match(line)
+                if mypmfs_match:
+                    mypmfs_score = float(mypmfs_match.group(1))
+            assert mypmfs_score is not None
+    except IOError:
+        sys.exit("Error cannot open {0}".format(mypmfs_result))
+    except ValueError:
+        sys.exit("Bad casting with line : {0}".format(line))
+    except AssertionError:
+        sys.exit("The program has failed to parse mypmfs result:"
+                 "{0}".format(mypmfs_result))
+    return [mypmfs_score]
+
 def run_checking(conf_data, summary_data, structure_check, path_check,
-                 number_best, pred, psipred_file, REQUESTS, results):
+                 number_best, pred, psipred_file, REQUESTS, results, training_data):
     """
      :Parameters:
       - conf_data: Configuration dictionary
@@ -1836,18 +1954,25 @@ def run_checking(conf_data, summary_data, structure_check, path_check,
     data_prosa = []
     data_verify3D = {}
     data_verify3D_smooth = {}
+    data_mypmfs = []
     num_struct = 0
+    procheck_path = ""
+    proq_path = ""
+    mypmfs_path = ""
     if('procheck' in structure_check):
         if len(path_check) > 0:
             procheck_path = path_check.pop(0)
-        else:
-            proq_path = ""
     if('proq_standalone' in structure_check):
         if len(path_check) > 0:
             proq_path = path_check.pop(0)
         else:
             proq_path = ""
-    for pdb in sorted(summary_data.iteritems(), key=lambda x: x[1][1]):
+    if('mypmfs' in structure_check):
+        if len(path_check) > 0:
+            mypmfs_path = path_check.pop(0)
+        else:
+            mypmfs_path = ""
+    for pdb in sorted(summary_data.items(), key=lambda x: x[1][1]):
         if num_struct >= number_best:
             break
         if('procheck' in structure_check):
@@ -1879,6 +2004,15 @@ def run_checking(conf_data, summary_data, structure_check, path_check,
                 status = False
             if status:
                 data_proq += [result_proq]
+        if('mypmfs' in structure_check and training_data):
+            print("Run mypmfs for " + pdb[0])
+            output_mypmfs = "mypfms_" + ".".join(pdb[0].split(".")[:-1]) + ".txt"
+            res = replace_motif(conf_data.hdict['mypmfs'],
+                                      mypmfs_path, "", [pdb[0]], output_mypmfs, "", "",
+                                      "", training_data)
+            print(res)
+            run_command(res)
+            data_mypmfs += [[pdb[0]] + parse_mypfms(output_mypmfs)]
         if('prosa' in structure_check and REQUESTS):
             print("Run prosa for " + pdb[0])
             status = True
@@ -1902,14 +2036,14 @@ def run_checking(conf_data, summary_data, structure_check, path_check,
                 print("Error cannot connect to Verify3D", file=sys.stderr)
                 data_verify3D = {}
         num_struct += 1
-    return data_proq, data_prosa, data_verify3D, data_verify3D_smooth
+    return data_proq, data_mypmfs, data_prosa, data_verify3D, data_verify3D_smooth
 
 
 def write_checking(data, title, filename):
     """Write checking value
     """
     try:
-        with open(filename, "wt") as output:
+        with open(filename, "wt", newline="") as output:
             outwriter = csv.writer(output, delimiter="\t")
             outwriter.writerow(title)
             outwriter.writerows(data)
@@ -1924,15 +2058,15 @@ def plot_verify3D_profile(summary_data, data_verify3D, number_best, results,
     pdb_files = []
     num_struct = 0
     # Get color map
-    color_map = cm.get_cmap('gist_rainbow')
+    color_map = get_colormap('gist_rainbow')
     colors = [color_map(1. * i / number_best)
-              for i in xrange(number_best)]
+              for i in range(number_best)]
     # Plot the template and model profiles in the same plot for comparison:
     fig = plt.figure(figsize=(30, 7))
     ax1 = fig.add_subplot(1, 1, 1)
     ax1.set_xlabel('Residue number')
     ax1.set_ylabel(ylabel)
-    for pdb in sorted(summary_data.iteritems(), key=lambda x: x[1][1]):
+    for pdb in sorted(summary_data.items(), key=lambda x: x[1][1]):
         if num_struct >= number_best:
             break
         # Plot templates
@@ -1986,8 +2120,7 @@ def load_PDB_interest_atom(pdb_file, interest_atom_dict):
                     residue_number = int(line[22:26])
                     residue = line[17:20].replace(" ", "").upper()
                     atom = line[11:16].replace(" ", "").upper()
-                    if(interest_atom_dict.has_key((residue_number,
-                                                  residue, atom))):
+                    if (residue_number, residue, atom) in interest_atom_dict:
                         atom_list += [["_".join([str(residue_number),
                                                 residue, atom]),
                                       float(line[30:38]),
@@ -2031,8 +2164,8 @@ def get_distances(pdb_atom_list):
     """Compute distance between a list of atoms
     """
     list_dist = []
-    for i in xrange(0, len(pdb_atom_list)):
-        for j in xrange(i + 1, len(pdb_atom_list)):
+    for i in range(0, len(pdb_atom_list)):
+        for j in range(i + 1, len(pdb_atom_list)):
             list_dist += [[pdb_atom_list[i][0], pdb_atom_list[j][0],
                            math.sqrt(pow(pdb_atom_list[i][1]
                                          - pdb_atom_list[j][1], 2.0) +
@@ -2050,7 +2183,7 @@ def write_distances(results, pdb_file, pdb_distances_list):
                           ".".join(os.path.basename(pdb_file).split(".")[:-1])
                           + "_distances.csv")
     try:
-        with open(distances_out_file, "wt") as distances_out:
+        with open(distances_out_file, "wt", newline="") as distances_out:
             distance_writer = csv.writer(distances_out, delimiter='\t')
             distance_writer.writerow(["ATOM_1", "ATOM_2",
                                       "Distance (angstrom)"])
@@ -2065,7 +2198,7 @@ def compute_distance_variation(pdb_distances_list, default_distances_dict):
     distance_variation = []
     try:
         for element in pdb_distances_list:
-            if(default_distances_dict.has_key((element[0], element[1]))):
+            if (element[0], element[1]) in default_distances_dict:
                 distance_variation += [abs(element[2] -
                                            default_distances_dict[
                                             (element[0], element[1])])]
@@ -2076,16 +2209,17 @@ def compute_distance_variation(pdb_distances_list, default_distances_dict):
     return distance_variation
 
 
-def run_check_distances(interest_atom_dict, default_distances, results,
-                        sessionid):
+def run_check_distances(summary_data, interest_atom_dict, default_distances,
+                        results, sessionid):
     """Run distance checking
     """
     distance_variation = []
+    default_distances_dict = None
     # Load default distances
     if default_distances:
         default_distances_dict = load_default_distances(default_distances)
     # Check for each PDB the distances
-    for pdb in sorted(summary_data.iteritems(), key=lambda x: x[1][1]):
+    for pdb in sorted(summary_data.items(), key=lambda x: x[1][1]):
         # Load atom position
         pdb_atom_list = load_PDB_interest_atom(pdb[0], interest_atom_dict)
         # Compute position
@@ -2093,14 +2227,14 @@ def run_check_distances(interest_atom_dict, default_distances, results,
         # Write distances
         write_distances(results, pdb[0], pdb_distances_list)
         if default_distances_dict:
-            distance_variation += [pdb[0],
-                                   compute_distance_variation(
-                                    pdb_distances_list,
-                                    default_distances_dict)]
+            distance_variation += [[pdb[0],
+                                    compute_distance_variation(
+                                        pdb_distances_list,
+                                        default_distances_dict)]]
     # Save distance variation
     write_checking(distance_variation, ["PDB", "Distance variation"],
-                   results + os.sep + "result_prosa_{0}.txt"
-                           .format(sessionid))
+                   results + os.sep + "result_distances_{0}.txt"
+                   .format(sessionid))
 
 
 #==============================================================
@@ -2181,13 +2315,16 @@ def main():
         and not args.model_name):
         args.model_name = get_model(args.alignment_file, pdb_codes)
     # Run psipred
-    if args.path_psipred and args.multifasta_file:
+    if (args.run_psipred or args.path_psipred) and args.multifasta_file:
         print("Run psipred")
+        if not args.path_psipred:
+            args.path_psipred = ""
         args.psipred = run_secondary_structure_pred(conf_data,
                                                     args.multifasta_file,
                                                     args.model_name,
-                                                    args.path_psipred)
-    elif args.path_psipred and not args.multifasta_file:
+                                                    args.path_psipred,
+                                                    args.thread)
+    elif (args.run_psipred or args.path_psipred) and not args.multifasta_file:
         sys.exit("Please indicate the path to multifasta/fasta file containing"
                  " the sequence of the protein of interest")
     # Load psipred file
@@ -2234,11 +2371,11 @@ def main():
             args.number_best = args.number_model
         # List of models
         # list_model = [args.model_name + ".B" + str(99990000 + i)
-        #              for i in xrange(1, args.number_model + 1)
+        #              for i in range(1, args.number_model + 1)
         #              if os.path.isfile(args.model_name + ".B"
         #                                + str(99990000 + i) + ".pdb")]
         list_model = [".".join(os.path.basename(pdb[0]).split(".")[:-1])
-                      for pdb in sorted(summary_data.iteritems(),
+                      for pdb in sorted(summary_data.items(),
                                         key=lambda x: x[1][1])]
         list_model = list_model[:5]
         list_model_files = [args.results + i + ".pdb" for i in list_model]
@@ -2277,7 +2414,7 @@ def main():
                                   list_model_files, sessionid, pdb_codes,
                                   args.results)
         # Delta DOPE
-        for i in xrange(len(list_template_profile)):
+        for i in range(len(list_template_profile)):
             list_delta_dope = compute_delta_DOPE(list_template_profile[i],
                                             list_model_profile)
             plot_delta_DOPE_profile(list_delta_dope, list_model_files,
@@ -2302,19 +2439,24 @@ def main():
         if args.number_best > args.number_model:
             args.number_best = args.number_model
         # Start structure checking
-        (data_proq, data_prosa,
+        (data_proq, data_mypmfs, data_prosa,
          data_verify3D, data_verify3D_smooth) = run_checking(
                                         conf_data, summary_data,
                                         args.structure_check, args.path_check,
                                         args.number_best, pred, args.psipred,
-                                        REQUESTS, args.results)
+                                        REQUESTS, args.results, args.training_data)
         if(args.list_atom):
             interest_atom_dict = load_interest_atom(args.list_atom)
-            run_check_distances(interest_atom_dict, args.default_distances,
-                                args.results, sessionid)
+            run_check_distances(summary_data, interest_atom_dict,
+                                args.default_distances, args.results,
+                                sessionid)
         if data_proq:
             write_checking(data_proq, ["PDB", "maxsub", "lgscore"],
                            args.results + os.sep + "result_proq_{0}.txt"
+                           .format(sessionid))
+        if data_mypmfs:
+            write_checking(data_mypmfs, ["PDB", "pseudo-energy"],
+                           args.results + os.sep + "result_mypmfs_{0}.txt"
                            .format(sessionid))
         if data_prosa:
             write_checking(data_prosa, ["PDB", "zscore"],

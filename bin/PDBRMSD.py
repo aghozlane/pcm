@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
 #    This program is free software: you can redistribute it and/or modify
@@ -14,7 +14,6 @@
 
 """Compute GDT_TS of a set of proteins and produce a csv file report."""
 
-from __future__ import print_function
 import argparse
 import sys
 import os
@@ -25,8 +24,8 @@ import time
 import re
 import multiprocessing as mp
 import csv
+import configparser
 import numpy as np
-import ConfigParser
 import pandas as pd
 
 __author__ = "Amine Ghozlane"
@@ -49,7 +48,7 @@ class Structureconfig:
         """
         self.hdict = {}
         self.structconfig_file = '{0}structconfig.cfg'.format(results)
-        self.config = ConfigParser.RawConfigParser()
+        self.config = configparser.RawConfigParser()
         if(config_file is not None):
             self.structconfig_file = config_file
             self.readconfig()
@@ -204,21 +203,16 @@ def runCommand(cmd):
       Arguments:
           cmd: Command to run
     """
-#    output, errors = None, None
     try:
-        # execute command line
+        # execute command line (shell syntax: the templates use redirections)
         retcode = subprocess.call(cmd, shell=True)
-        if retcode == None:
-            sys.exit("Child was terminated")
-#        pipe =  subprocess.Popen(cmd, shell=True, stdout=subprocess.PIPE,
-#                                 stderr=subprocess.STDOUT)
-#        #No return case
-#        if not pipe:
-#            sys.exit("Child was terminated")
-#        output, errors = pipe.communicate(input=input)
-    except OSError, e:
-        sys.exit("Execution failed: {0}".format(e))
-#    return output
+    except (OSError, ValueError) as e:
+        sys.exit("Execution failed: {0}{1}{2}".format(e, os.linesep, cmd))
+    # Non-zero return codes are logged but not fatal (historical behaviour)
+    if retcode != 0:
+        print("Warning: command returned {0}: {1}".format(retcode, cmd),
+              file=sys.stderr)
+    return retcode
 
 
 def remove_output_folder(list_folders):
@@ -227,7 +221,7 @@ def remove_output_folder(list_folders):
     try:
         for i in list_folders:
             shutil.rmtree(i)
-    except OSError, e:
+    except OSError as e:
         sys.exit("Error during the remove of {0} folder".format(e))
 
 
@@ -299,39 +293,47 @@ def pdb_set(pdb_element1, pdb_element2, soft, path_soft, regex, cmd_init):
     return out, cm
 
 
-def map_run(soft, path_soft, list_pdbfiles, list_query, list_target, cmd_init):
-    """Create temp directories and list command
+def get_regex(soft):
+    """Build the parsing information of a structural alignment software
+      Returns: [soft, score regex, [max line, max group], sequence regex]
     """
-    cmd = []
-    list_folders = []
     regex = [soft]
     # First regex detect iPBA result, 2 and 3 detect TMalign,
     # 4 is for maxcluster
     if soft == "iPBA":
         # 1line 2 in total elements "1l2e"
-        regex += [re.compile(">4:.*RMSD\s*(\S+):.*GDT_TS\s*(\S+)\s"), [1, 2]]
+        regex += [re.compile(r">4:.*RMSD\s*(\S+):.*GDT_TS\s*(\S+)\s"), [1, 2]]
     elif soft == "TMalign":
         # "4p4e"
         regex += [re.compile(
-            "^Length\s+of\s+Chain_[0-9]+:\s+(\S+)\s+residues|"
-            "^Aligned\s+length=.+RMSD=\s+(\S+),.*\n|"
-            "^TM-score=\s+(\S+)\s+\(if normalized by length of Chain_1\)\s+|"
-            "^TM-score=\s+(\S+)\s+\(if normalized by length of Chain_2\)\s+"),
-            [4, 4], re.compile("(^[A-Z\-]+)\n")]
+            r"^Length\s+of\s+Chain_[0-9]+:\s+(\S+)\s+residues|"
+            r"^Aligned\s+length=.+RMSD=\s+(\S+),.*\n|"
+            r"^TM-score=\s+(\S+)\s+\(if normalized by length of Chain_1\)\s+|"
+            r"^TM-score=\s+(\S+)\s+\(if normalized by length of Chain_2\)\s+"),
+            [4, 4], re.compile(r"(^[A-Z\-]+)\n")]
     elif soft == "maxcluster":
         # "2l4e"
-        regex += [re.compile("^Iter\s+1:.+RMSD=\s+([0-9.]+),\s+MAXSUB=([0-9.]+)"
-                            "\..+TM=([0-9.]+)\s+|"
-                            "^GDT=([0-9.]+)\s+"), [2, 4]]
+        regex += [re.compile(r"^Iter\s+1:.+RMSD=\s+([0-9.]+),\s+MAXSUB=([0-9.]+)"
+                             r"\..+TM=([0-9.]+)\s+|"
+                             r"^GDT=([0-9.]+)\s+"), [2, 4]]
     elif soft == "mammoth":
         # "2l2e"
-        regex += [re.compile("^Z-score= (\S+)\s+|^TM-score= ([0-9.]+)\s+"),
-                  [2, 2], re.compile("^Prediction\s+(\S+)\n|"
-                                "Experiment\s+(\S+)\n")]
+        regex += [re.compile(r"^Z-score= (\S+)\s+|^TM-score= ([0-9.]+)\s+"),
+                  [2, 2], re.compile(r"^Prediction\s+(\S+)\n|"
+                                     r"Experiment\s+(\S+)\n")]
+    return regex
+
+
+def map_run(soft, path_soft, list_pdbfiles, list_query, list_target, cmd_init):
+    """Create temp directories and list command
+    """
+    cmd = []
+    list_folders = []
+    regex = get_regex(soft)
     try:
         if len(list_pdbfiles) > 0:
-            for i in xrange(0, len(list_pdbfiles)):
-                for j in xrange(i + 1, len(list_pdbfiles)):
+            for i in range(0, len(list_pdbfiles)):
+                for j in range(i + 1, len(list_pdbfiles)):
                     out, cm = pdb_set(list_pdbfiles[i], list_pdbfiles[j], soft,
                                       path_soft, regex, cmd_init)
                     cmd += [cm]
@@ -368,7 +370,7 @@ def extract_info(aln_file, regex):
                         seqlen += [int(match_score.group(1))]
                         insert = 2
                     else:
-                        for j in xrange(insert, regex[2][1] + 1):
+                        for j in range(insert, regex[2][1] + 1):
                             try:
                                 result += [float(match_score.group(j))]
                             except TypeError:
@@ -437,9 +439,9 @@ def align_structures(cmd):
 #        result = extract_info(result_data)
     except AssertionError:
         # Retry in the opposite way
-        if(cmd[3] is not 1):
+        if cmd[3] != 1:
             newcmd = adjust_composition(cmd[0])
-            if newcmd is not cmd[0]:
+            if newcmd != cmd[0]:
                 print("Retry with mixed PDB.")
                 cmd[3] = 1
                 cmd[0] = newcmd
@@ -472,9 +474,8 @@ def compute_struct_aln(soft, path_soft, list_pdbfiles, list_query, list_target,
 #     resultList = []
 #     for i in list_run:
 #         resultList += [align_structures(i)]
-    pool = mp.Pool(processes=thread)
-    asyncResult = pool.map_async(align_structures, list_run)
-    resultList = asyncResult.get()
+    with mp.Pool(processes=thread) as pool:
+        resultList = pool.map(align_structures, list_run)
     print("Comparison done. Time {0}s.".format(time.time() - startTime))
     remove_output_folder(list_folders)
     return resultList
@@ -487,15 +488,15 @@ def report(output, list_pdbfiles, pdb_set, struct_matrix, score, nbest,
     k = 0
     elements = len(score)
     try:
-        with open(output, 'wt') as f:
+        with open(output, 'wt', newline="") as f:
             #if header_position:
             #    writer.writerow(["PDB_1", "PDB_2"] + score + header_position)
             #else:
             #    writer.writerow(["PDB_1", "PDB_2"] + score)
             if len(list_pdbfiles) > 0:
                 writer = csv.writer(f, delimiter='\t')
-                for i in xrange(0, len(list_pdbfiles)):
-                    for j in xrange(i + 1, len(list_pdbfiles)):
+                for i in range(0, len(list_pdbfiles)):
+                    for j in range(i + 1, len(list_pdbfiles)):
                         try:
                             writer.writerow(
                                 [".".join(os.path.basename(list_pdbfiles[i]).split(".")[:-1]),
@@ -516,18 +517,22 @@ def report(output, list_pdbfiles, pdb_set, struct_matrix, score, nbest,
                                 + struct_matrix[:elements])
                         k += 1
             else:
-                result = pd.DataFrame()
+                frames = []
                 for query in pdb_set:
                     pdb_set[query].sort(key=lambda x: x[2], reverse=True)
                     df = pd.DataFrame(pdb_set[query])
                     df = df.sort_values(by=2, ascending=False)
                     if nbest > 0:
-                        short_set =df[0: nbest]
+                        short_set = df[0: nbest].copy()
                     else:
-                        short_set = df
+                        short_set = df.copy()
                     short_set.insert(0, "query", query)
                     short_set.insert(1, "family tabel", family_label)
-                    result = result.append(short_set, ignore_index=True)
+                    frames.append(short_set)
+                if frames:
+                    result = pd.concat(frames, ignore_index=True)
+                else:
+                    result = pd.DataFrame()
                 result.to_csv(f, index=False, header=False, sep='\t')
     except IOError:
         sys.exit("Error : cannot open file {0}".format(output))
@@ -544,7 +549,7 @@ def get_mean_values(struct_matrix, metric):
     """Compute mean values
     """
     try:
-        for i in xrange(len(metric)):
+        for i in range(len(metric)):
             print("Mean {0} : {1:.4}".format(metric[i],
                                              mean_table([values[i]
                                                          for values in
@@ -582,7 +587,7 @@ def read_position(position_interest_file):
             position_interest_reader = csv.reader(position_interest,
                                                   delimiter="\t")
             # Pass header
-            header_position = position_interest_reader.next()[1:]
+            header_position = next(position_interest_reader)[1:]
             for line in position_interest_reader:
                 if len(line) > 1:
                     positions = [int(element) for element in line[1:]
@@ -616,7 +621,7 @@ def get_residues(alignment, data_position, starting_position_query,
     virtual_posit_ref = 1
     nb_elements_init = len(data_position)
     try:
-        for i in xrange(len(alignment[1])):
+        for i in range(len(alignment[1])):
             if((virtual_posit_ref + starting_position_ref) == temp_position[0]
                and alignment[1][i] != "-"):
                 # Remove the position from the set
@@ -687,6 +692,8 @@ def main():
     header_position = None
     data_position = None
     list_pdbfiles = []
+    list_query = []
+    list_target = []
     starting_position_pdb = {}
     # Load arguments
     args, parser = getArguments()

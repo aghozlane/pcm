@@ -1,0 +1,4 @@
+Reference	Query	Query_length	Reference_length	Identity	Similarity	Coverage
+protein193	Qnr_CP002378_1	157	163	28.03	49.04	94.48
+protein197	QnrB9_EF653270	147	148	25.85	42.18	99.32
+protein194	QnrB4_DQ303921	95	90	32.22	48.89	93.68

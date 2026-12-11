@@ -10,11 +10,9 @@ class RestraintModel(automodel):
             # Constrain all residues to be alpha-helical
             if(struct[0] == "H"):
                 rsr.add(secondary_structure.alpha(
-                    self.residue_range("{0}:".format(struct[1]),
-                                       "{0}:".format(struct[2]))))
+                    self.residue_range(int(struct[1]), int(struct[2]))))
             # Constrain all residues to be beta-strand
             elif(struct[0] == "E"):
                 rsr.add(secondary_structure.strand(
-                    self.residue_range("{0}:".format(struct[1]),
-                                       "{0}:".format(struct[2]))))
+                    self.residue_range(int(struct[1]), int(struct[2]))))
 

@@ -1,0 +1,24 @@
+family	lmin	lmax	description
+aac2	142	236	AAC(2')
+aac3_1	122	203	AAC(3)-I
+aac3_2	205	341	AAC(3)-II
+aac6	123	205	AAC(6')
+ant	194	323	ANT
+aph	206	344	APH
+arnm	190	316	16S rRNA methylase
+blaa	219	365	Class A beta-lactamase
+blab1	191	318	Class B1 beta-lactamase
+blab3	215	359	Class B3 beta-lactamase
+blac	290	483	Class C beta-lactamase
+blad	203	338	Class D beta-lactamase
+dfra	114	236	DfrA
+erm	203	338	Erm
+fos	105	175	Fos
+ldt	257	429	Ldt
+mcr	172	578	MCR
+qnr	164	274	Qnr
+sul	209	349	Sul
+tetM	475	791	Tet(M)
+tetX	287	478	Tet(X)
+van	260	433	Van ligase
+serpin	337	563	Serpin (not an ARD family, opt-in)
