@@ -1,0 +1,32 @@
+name: pcm
+channels:
+  - salilab
+  - conda-forge
+  - bioconda
+dependencies:
+  - python=3.12
+  - modeller=10.9
+  - numpy
+  - pandas
+  - matplotlib-base
+  - requests
+  - pytest
+  # candidate search / template identification / alignment
+  - blast
+  - hmmer
+  - fasta3
+  - mmseqs2
+  - clustalo
+  # classification report
+  - r-base=4.4
+  - r-e1071
+  - r-rmarkdown
+  - r-knitr
+  - r-ggplot2
+  - r-proc
+  - r-dt
+  - r-corrplot
+  - r-pander
+  - pandoc
+  # nextflow needs ps
+  - procps-ng
