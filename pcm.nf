@@ -26,8 +26,8 @@ def usage() {
       --hfinder_evalue        E-value threshold of the candidate search (default ${params.hfinder_evalue})
 
     Modelling
-      --modelling_quality     fast, normal or max (default ${params.modelling_quality});
-                              'fast' also selects MMseqs2 for the candidate search
+      --modelling_quality     fast, normal or high (default ${params.modelling_quality});
+                              Modeller quality level (the candidate search always uses MMseqs2)
       --model                 Number of models computed (default ${params.model})
       --template              Number of templates for modelling (default ${params.template})
       --cpu                   CPUs per modelling task (default ${params.cpu})
@@ -53,10 +53,10 @@ def familyTable(path) {
 
 def renameCandidates(fam) {
     return """
-    if [ -f "${fam}_candidates/all_protein_homology.fasta" ]; then
-        mv ${fam}_candidates/all_protein_homology.fasta ${fam}_candidates/${fam}_candidates.fasta
-        mv ${fam}_candidates/all_hit_length.tsv ${fam}_candidates/${fam}_candidates_hit_length.tsv
-        mv ${fam}_candidates/all_hit_properties.tsv ${fam}_candidates/${fam}_candidates_hit_properties.tsv
+    if [ -f "${fam}_candidates/mmseqs_protein_homology.fasta" ]; then
+        mv ${fam}_candidates/mmseqs_protein_homology.fasta ${fam}_candidates/${fam}_candidates.fasta
+        mv ${fam}_candidates/mmseqs_hit_length.tsv ${fam}_candidates/${fam}_candidates_hit_length.tsv 2>/dev/null || true
+        mv ${fam}_candidates/mmseqs_hit_properties.tsv ${fam}_candidates/${fam}_candidates_hit_properties.tsv 2>/dev/null || true
     fi
     """
 }
@@ -124,18 +124,12 @@ process INDEX_QUERY {
     tuple path(fasta), path('index/*')
 
     script:
-    if (params.modelling_quality == 'fast')
-        """
-        mkdir index
-        mmseqs createdb ${fasta} index/targetDB
-        mmseqs createindex index/targetDB tmp --threads ${task.cpus}
-        rm -rf tmp
-        """
-    else
-        """
-        mkdir index
-        makeblastdb -in ${fasta} -dbtype prot -out index/${fasta}
-        """
+    """
+    mkdir index
+    mmseqs createdb ${fasta} index/targetDB
+    mmseqs createindex index/targetDB tmp --threads ${task.cpus}
+    rm -rf tmp
+    """
 
     stub:
     """
@@ -149,27 +143,19 @@ process SEARCH_CANDIDATES {
     cpus params.cpu_candidates
 
     input:
-    tuple path(fasta), path(index), val(fam), val(lmin), val(lmax), path(ref_faa), path(hmm)
+    tuple path(fasta), path(index), val(fam), val(lmin), val(lmax), path(ref_faa)
 
     output:
     tuple val(fam), path("${fam}_candidates/${fam}_candidates.fasta"), optional: true, emit: candidates
     path "${fam}_candidates/*.tsv", optional: true, emit: summary
 
     script:
-    if (params.modelling_quality == 'fast')
-        """
-        mkdir -p ${fam}_candidates tmp
-        hfinder.py -q ${ref_faa} -d ${fasta} -db targetDB -tmp tmp -s mmseqs -e ${params.hfinder_evalue} \
-            -lmin ${lmin} -lmax ${lmax} -b extract fastcheck -r ${fam}_candidates/ -n 1 -t ${task.cpus}
-        ${renameCandidates(fam)}
-        """
-    else
-        """
-        mkdir -p ${fam}_candidates
-        hfinder.py -q ${ref_faa} -qm ${hmm} -d ${fasta} -s blastp hmmsearch ssearch -e ${params.hfinder_evalue} \
-            -lmin ${lmin} -lmax ${lmax} -b extract cumulative check -r ${fam}_candidates/ -n 1 -t ${task.cpus}
-        ${renameCandidates(fam)}
-        """
+    """
+    mkdir -p ${fam}_candidates tmp
+    hfinder.py -q ${ref_faa} -d ${fasta} -db targetDB -tmp tmp -s mmseqs -e ${params.hfinder_evalue} \
+        -lmin ${lmin} -lmax ${lmax} -b extract fastcheck -r ${fam}_candidates/ -n 1 -t ${task.cpus}
+    ${renameCandidates(fam)}
+    """
 
     stub:
     """
@@ -499,8 +485,7 @@ workflow {
     else {
         families_ch = channel.fromList(wanted).map { f ->
             [f, table[f].lmin, table[f].lmax,
-             file("${params.database}/${f}/${f}_ref.faa", checkIfExists: true),
-             file("${params.database}/${f}/${f}.hmm", checkIfExists: true)]
+             file("${params.database}/${f}/${f}_ref.faa", checkIfExists: true)]
         }
         INDEX_QUERY(CONVERT_NAMES.out.fasta)
         SEARCH_CANDIDATES(INDEX_QUERY.out.combine(families_ch))

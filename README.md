@@ -88,7 +88,7 @@ your local config (`-c my.config`).
 | `--candidates` | – | TSV `family<TAB>sequence_name` to model directly (skips the search) |
 | `--family` | the 22 ARD families | comma-separated families (see `database/families.tsv`) |
 | `--hfinder_evalue` | `1e-5` | e-value threshold of the candidate search |
-| `--modelling_quality` | `fast` | `fast`/`normal`/`max`; `fast` also uses MMseqs2 for the search |
+| `--modelling_quality` | `fast` | Modeller quality level, `fast`/`normal`/`high` (the candidate search always uses MMseqs2) |
 | `--model` | `6` | number of models per template set |
 | `--template` | `3` | number of templates used for modelling |
 | `--cpu` / `--cpu_candidates` | `2` / `4` | CPUs per modelling / search task |
@@ -186,11 +186,15 @@ The other files are intermediate results.
 
 ## Dependencies
 
-* **BLAST / MMseqs2** — distant homologous search.
-  Altschul et al. (1990) *J. Mol. Biol.* 215:403-410.; Beier et al. (2017) *Nat. Biotechnol.* 35:280-283.
+* **MMseqs2** — candidate search (the only search backend; BLAST and
+  jackhmmer were dropped for speed). Beier et al. (2017) *Nat. Biotechnol.* 35:280-283.
+* **BLAST** — used internally by the modelling step for template selection.
+  Altschul et al. (1990) *J. Mol. Biol.* 215:403-410.
 * **Clustal Omega** — multiple sequence alignment.
   Sievers & Higgins (2014).
-* **HMMER** — profile search. Johnson, Eddy & Portugaly (2010) *BMC Bioinformatics* 11:431.
+* **HMMER** — reference family HMMs are kept in the database (documented,
+  not used by the current search).
+  Johnson, Eddy & Portugaly (2010) *BMC Bioinformatics* 11:431.
 * **Modeller** — homology modelling. Fiser & Do (2000) *Protein Sci* 9:1753-1773.
 * **MyPMFs** — model quality on the PCM ARD set. Postic et al. (2018) *Biochimie* 151:37-41.
 * **ProQ** — model quality. Wallner & Elofsson (2003) *Protein Sci* 12:1073-1086.
