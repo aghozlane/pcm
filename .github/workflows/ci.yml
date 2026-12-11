@@ -49,4 +49,6 @@ jobs:
           printf 'Sequence\tName\tType\tTM-score_TMalign_ref\tTM-score_TMalign_tneg\td_molpdf\td_dope_score\td_GA341_score\td_zscore\td_maxsub\td_lgscore\td_mypmfs\td_Z-score_mammoth\td_TM-score_mammoth\td_RMSD_TMalign\td_TM-score_TMalign\tpdb_id_ref\tpdb_id_tneg\n' > m.tsv
           printf 'protein1\tSPADE\tCandidate_fos\t0.9\t0.4\t100\t-10\t1\t-1\t0.8\t3.0\t50\t1\t0.6\t0.1\t0.9\tB99990001\tB99990002\n' >> m.tsv
           Rscript -e 'rmarkdown::render("bin/pcm_report.Rmd",
-              params = list(model = "model/pcm_svm.rds", pcm = "m.tsv", predout = "p.tsv"))'
+              params = list(model = file.path(getwd(), "model", "pcm_svm.rds"),
+                            pcm = file.path(getwd(), "m.tsv"),
+                            predout = file.path(getwd(), "p.tsv")))'
