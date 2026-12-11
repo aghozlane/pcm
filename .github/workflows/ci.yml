@@ -44,6 +44,10 @@ jobs:
           Rscript -e 'install.packages(c("e1071","pROC","DT","corrplot","ggplot2","knitr","rmarkdown"), repos="https://cloud.r-project.org")'
       - name: Verify R packages
         run: Rscript -e 'stopifnot(all(sapply(c("e1071","pROC","DT","knitr","rmarkdown"), requireNamespace, quietly=TRUE)))'
+      - name: Verify model file present and loadable
+        run: |
+          ls -l model/pcm_svm.rds
+          Rscript -e 'm<-readRDS("model/pcm_svm.rds"); cat("model ok: cost=", m$cost, "features=", length(m$features), "\n")'
       - name: Render the prediction report on a synthetic matrix
         run: |
           printf 'Sequence\tName\tType\tTM-score_TMalign_ref\tTM-score_TMalign_tneg\td_molpdf\td_dope_score\td_GA341_score\td_zscore\td_maxsub\td_lgscore\td_mypmfs\td_Z-score_mammoth\td_TM-score_mammoth\td_RMSD_TMalign\td_TM-score_TMalign\tpdb_id_ref\tpdb_id_tneg\n' > m.tsv
