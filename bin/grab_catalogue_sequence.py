@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 #    This program is free software: you can redistribute it and/or modify
 #    it under the terms of the GNU General Public License as published by
@@ -14,13 +14,11 @@
 """Extract a list of sequence from the catalogue."""
 
 
-from __future__ import print_function
 import argparse
 import sys
 import os
 import csv
 import bisect
-import textwrap
 import collections
 
 __author__ = "Amine Ghozlane"
@@ -96,7 +94,8 @@ def extract_interest_elements(list_sequences_file):
         with open(list_sequences_file, "rt") as list_seq:
             list_sequences_reader = csv.reader(list_seq, delimiter="\t")
             for line in list_sequences_reader:
-                 list_sequences.append(line[0])
+                if line:
+                    list_sequences.append(line[0])
     except IOError:
         sys.exit("Error cannot the file : {0}".format(list_sequences_file))
     return list_sequences
@@ -166,7 +165,7 @@ def extract_catalogue_sequence(list_sequences, catalogue_file, not_in_database):
 
 def fill(text, width=80):
     """Split text"""
-    return os.linesep.join(text[i:i+width] for i in xrange(0, len(text), width))
+    return os.linesep.join(text[i:i+width] for i in range(0, len(text), width))
 
 
 def write_interest_sequence(interest_sequence, output_file):
@@ -196,7 +195,7 @@ def main():
         if args.list_sequences_file:
             list_sequences = extract_interest_elements(args.list_sequences_file)
         elif args.set_sequences:
-            list_sequences = args.set_sequences.sort()
+            list_sequences = sorted(args.set_sequences)
         elif args.list_sequences:
             if args.list_sequences.startswith("[") and args.list_sequences.endswith("]"):
                 args.list_sequences = args.list_sequences.replace("[", "").replace("]", "").replace(" ", "")
@@ -205,7 +204,7 @@ def main():
                 sys.exit("The list should be in the format [name1,name2]")
         else:
             sys.exit("Please provide a file containing the list of query sequences or a set of sequences")
-        assert(list_sequences > 0)
+        assert len(list_sequences) > 0
         list_sequences.sort()
         list_sequences = get_unique(list_sequences)
     except AssertionError:
@@ -220,9 +219,9 @@ def main():
     print("{0} extracted sequences".format(len(interest_sequence)))
     # Write sequences
     if not args.output_file:
-       args.output_file = "extracted_sequence.fasta"
+        args.output_file = "extracted_sequence.fasta"
     if not args.not_in_database:
-        if len(list_sequences) != len(interest_sequence.keys()):          
+        if len(list_sequences) != len(interest_sequence):
             missing_elements = list(set(list_sequences) - set(interest_sequence.keys()))
 
             if len(missing_elements) > 0:

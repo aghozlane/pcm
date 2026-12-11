@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 #    This program is free software: you can redistribute it and/or modify
 #    it under the terms of the GNU General Public License as published by
@@ -13,33 +13,32 @@
 
 """Extract fasta sequence from multifasta."""
 
-from __future__ import print_function
 import sys
 import os
 
+
 def extract_data(output_dir, input_file):
-  """
-  """
-  output = None
-  file_open = False
-  try:
-    with open(input_file, "rt") as input:
-      for line in input:
-	if line[0] == ">":
-	  # Close old file
-	  if output:
-	    output.close()
-	    output = None
-	    file_open = False
-	  # Open new file
-	  output = open(output_dir + os.sep + line[1:].strip() + ".fasta", "wt")
-	  output.write(line)
-	  file_open = True
-	elif file_open and len(line.strip()) > 0:
-	  output.write(line)
-      
-  except IOError:
-    sys.exit("Error cannot open")
+    """Write each sequence of input_file in output_dir/<header>.fasta"""
+    output = None
+    try:
+        with open(input_file, "rt") as input_fasta:
+            for line in input_fasta:
+                if line[0] == ">":
+                    # Close old file
+                    if output:
+                        output.close()
+                    # Open new file
+                    output = open(output_dir + os.sep + line[1:].strip()
+                                  + ".fasta", "wt")
+                    output.write(line)
+                elif output and len(line.strip()) > 0:
+                    output.write(line)
+    except IOError:
+        sys.exit("Error cannot open")
+    finally:
+        if output:
+            output.close()
+
 
 #==============================================================
 # Main program
@@ -49,18 +48,13 @@ def main():
     Main program function
     """
     if len(sys.argv) != 3:
-      sys.exit("Error, the program take two arguments : ./{0} file.fasta output_dir".format(sys.argv[0]))
-    #output_dir =  os.path.dirname(sys.argv[1]) + os.sep + ".".join(os.path.basename(sys.argv[1]).split(".")[:-1])
+        sys.exit("Error, the program take two arguments : ./{0} file.fasta "
+                 "output_dir".format(sys.argv[0]))
     output_dir = sys.argv[2] + os.sep
     print(output_dir)
-    try:
-      os.mkdir(output_dir)
-    except:
-      pass
-      #print("Failed to create : {0}".format(output_dir), file=sys.stderr)
+    os.makedirs(output_dir, exist_ok=True)
     extract_data(output_dir, sys.argv[1])
-    
+
 
 if __name__ == '__main__':
     main()
-

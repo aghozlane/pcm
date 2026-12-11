@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 #    This program is free software: you can redistribute it and/or modify
 #    it under the terms of the GNU General Public License as published by
@@ -66,7 +66,10 @@ def main():
     count_prot = 0
     seq = ""
     header = ""
-    with open(args.input_file, "rt") as input_file, open(args.output_file, "wt") as output_file, open(args.association_file, "wt") as association_file:
+    # surrogateescape keeps arbitrary header bytes untouched (Python 2 behaviour)
+    with open(args.input_file, "rt", encoding="utf-8", errors="surrogateescape") as input_file, \
+            open(args.output_file, "wt", encoding="utf-8", errors="surrogateescape") as output_file, \
+            open(args.association_file, "wt", encoding="utf-8", errors="surrogateescape") as association_file:
         association_file.write("\"Code\"\t\"Name\"\n")
         for line in input_file:
             if line.startswith(">"):

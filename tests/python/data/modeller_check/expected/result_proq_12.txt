@@ -1,0 +1,2 @@
+PDB	maxsub	lgscore
+protein198.B99990001.pdb		

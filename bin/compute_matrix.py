@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 #    This program is free software: you can redistribute it and/or modify
 #    it under the terms of the GNU General Public License as published by
@@ -13,7 +13,6 @@
 
 """Pre-clean pdb files."""
 
-from __future__ import print_function
 import sys
 import os
 import argparse
@@ -93,7 +92,7 @@ def differential(ref, neg):
     """
     assert(len(ref) == len(neg))
     res = []
-    for i in xrange(len(ref)):
+    for i in range(len(ref)):
         #ugly
         if neg[i] == "":
             neg[i] = 0
@@ -117,7 +116,7 @@ def load_assocation(name_file):
         with open(name_file, "rt") as name:
             name_reader = csv.reader(name, delimiter="\t")
             # pass header
-            name_reader.next()
+            next(name_reader)
             for line in name_reader:
                 association_dict[line[0]] = line[1]
     except IOError:
@@ -128,7 +127,7 @@ def write_result(gene_res, association_dict, output_file):
     """
     """
     try:
-        with open(output_file, "wt") as output:
+        with open(output_file, "wt", newline="") as output:
             output_writer = csv.writer(output, delimiter="\t")
             output_writer.writerow(["Sequence", "Name", "Type", "pdb_id_ref",
                                     "pdb_id_tneg", "d_molpdf",
@@ -179,9 +178,9 @@ def write_result(gene_res, association_dict, output_file):
                     else:
                         gene_res[gene]["pdb_id_quality_neg"] = "nan"
                 if not "quality_ref" in gene_res[gene]:
-                    gene_res[gene]["quality_ref"] = [0] * 7
+                    gene_res[gene]["quality_ref"] = [0] * 8
                 if not "quality_neg" in gene_res[gene]:
-                    gene_res[gene]["quality_neg"] = [0] * 7
+                    gene_res[gene]["quality_neg"] = [0] * 8
                 if not "alignment_ref_mammoth" in gene_res[gene]:
                     gene_res[gene]["alignment_ref_mammoth"] = [0] * 3
                 if not "alignment_neg_mammoth" in gene_res[gene]:
