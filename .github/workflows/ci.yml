@@ -39,7 +39,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install R packages
-        run: Rscript -e 'install.packages(c("e1071","pROC","DT","corrplot","ggplot2","knitr"), repos="https://cloud.r-project.org")'
+        run: |
+          apt-get update -qq && apt-get install -y -qq pandoc >/dev/null
+          Rscript -e 'install.packages(c("e1071","pROC","DT","corrplot","ggplot2","knitr","rmarkdown"), repos="https://cloud.r-project.org")'
       - name: Render the prediction report on a synthetic matrix
         run: |
           printf 'Sequence\tName\tType\tTM-score_TMalign_ref\tTM-score_TMalign_tneg\td_molpdf\td_dope_score\td_GA341_score\td_zscore\td_maxsub\td_lgscore\td_mypmfs\td_Z-score_mammoth\td_TM-score_mammoth\td_RMSD_TMalign\td_TM-score_TMalign\tpdb_id_ref\tpdb_id_tneg\n' > m.tsv
