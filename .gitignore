@@ -16,3 +16,6 @@ modelingconfig.cfg
 img
 database/worknewdb
 bin/compute_matrix_old.py
+
+# the test fixture is intentionally committed
+!tests/python/data/**/modelingconfig.cfg
