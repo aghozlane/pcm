@@ -285,11 +285,18 @@ process PROSA_CHECK {
         fi
         mkdir -p \${side}_prosa
         cp \$best \${side}_prosa/\$model
-        ( cd \${side}_prosa && modeller_script.py -s prosa -l check -sm ../\$summary -d ../\$horiz ) || true
-        if ls result_prosa_*.txt >/dev/null 2>&1; then
-            cat result_prosa_*.txt > ../${fam}_prosa_\$side.txt
+        # ProSA/check mode rebuilds the expected summary name from the session
+        # id in the file name (modeller_summary_<N>.csv), so stage the model,
+        # a native-named copy of the summary and the horiz file side by side,
+        # and run from that directory
+        cp \$summary \${side}_prosa/modeller_summary_1.csv
+        cp \$horiz \${side}_prosa/
+        ( cd \${side}_prosa && modeller_script.py -s prosa -l check \
+            -sm ./modeller_summary_1.csv -d ./\$(basename \$horiz) ) || true
+        if ls \${side}_prosa/result_prosa_*.txt >/dev/null 2>&1; then
+            cat \${side}_prosa/result_prosa_*.txt > ${fam}_prosa_\$side.txt
         else
-            printf 'PDB\tzscore\n' > ../${fam}_prosa_\$side.txt
+            printf 'PDB\tzscore\n' > ${fam}_prosa_\$side.txt
         fi
     }
     prosa_side ${best_pdb_ref} ${summary_ref} ${horiz_ref} ref
