@@ -5,8 +5,8 @@
 # (built with: tar -C database -czf pcm_database.tar.gz .).
 #
 # Usage:
-#   DATABASE_ZENODO_URL=https://zenodo.org/records/<id>/files/pcm_database.tar.gz \
-#   DATABASE_MD5=<md5> ./scripts/download_database.sh [target_dir]
+#   ./scripts/download_database.sh [target_dir]
+# (DATABASE_ZENODO_URL / DATABASE_MD5 override the archive, e.g. a mirror)
 #
 # The pipeline can also point at a pre-downloaded directory with --database.
 set -euo pipefail
@@ -18,14 +18,17 @@ if [ -f "$target/families.tsv" ]; then
     exit 0
 fi
 
-: "${DATABASE_ZENODO_URL:?set DATABASE_ZENODO_URL to the pcm_database.tar.gz URL}"
-: "${DATABASE_MD5:?set DATABASE_MD5 to the tarball md5 checksum}"
+# PCM database 2.0.0, doi:10.5281/zenodo.25191834
+: "${DATABASE_ZENODO_URL:=https://zenodo.org/records/25191834/files/pcm_database.tar.gz}"
+: "${DATABASE_MD5:=921b0c958b6367810593a7f3b7e3da08}"
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 echo "Downloading $DATABASE_ZENODO_URL ..." >&2
 curl -fSL -o "$tmp/pcm_database.tar.gz" "$DATABASE_ZENODO_URL"
-echo "$DATABASE_MD5  $tmp/pcm_database.tar.gz" | md5sum -c - >&2
+f="$tmp/pcm_database.tar.gz"
+if command -v md5sum >/dev/null 2>&1; then sum=$(md5sum "$f" | cut -d' ' -f1); else sum=$(md5 -q "$f"); fi
+[ "$sum" = "$DATABASE_MD5" ] || { echo "md5 mismatch: $sum, expected $DATABASE_MD5" >&2; exit 1; }
 mkdir -p "$target"
 tar -xzf "$tmp/pcm_database.tar.gz" -C "$target"
 echo "Database extracted to $target" >&2

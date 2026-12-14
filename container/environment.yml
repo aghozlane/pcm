@@ -16,6 +16,10 @@ dependencies:
   - blast
   - mmseqs2
   - clustalo
+  # secondary structure restraints / structural comparison
+  # (identical outputs to the binaries of the PCM v1 image)
+  - psipred=4.0
+  - tmalign=20240303
   # classification report
   - r-base=4.4
   - r-e1071
@@ -25,5 +29,3 @@ dependencies:
   - r-proc
   - r-dt
   - pandoc
-  # nextflow needs ps
-  - procps-ng

@@ -304,12 +304,15 @@ def get_regex(soft):
         # 1line 2 in total elements "1l2e"
         regex += [re.compile(r">4:.*RMSD\s*(\S+):.*GDT_TS\s*(\S+)\s"), [1, 2]]
     elif soft == "TMalign":
-        # "4p4e"
+        # "4p4e"; "Chain_N" / "(if normalized" up to TM-align 2019,
+        # "Structure_N" / "(normalized" since (scores are unchanged)
         regex += [re.compile(
-            r"^Length\s+of\s+Chain_[0-9]+:\s+(\S+)\s+residues|"
+            r"^Length\s+of\s+(?:Chain|Structure)_[0-9]+:\s+(\S+)\s+residues|"
             r"^Aligned\s+length=.+RMSD=\s+(\S+),.*\n|"
-            r"^TM-score=\s+(\S+)\s+\(if normalized by length of Chain_1\)\s+|"
-            r"^TM-score=\s+(\S+)\s+\(if normalized by length of Chain_2\)\s+"),
+            r"^TM-score=\s+(\S+)\s+\((?:if )?normalized by length of "
+            r"(?:Chain|Structure)_1[):]|"
+            r"^TM-score=\s+(\S+)\s+\((?:if )?normalized by length of "
+            r"(?:Chain|Structure)_2[):]"),
             [4, 4], re.compile(r"(^[A-Z\-]+)\n")]
     elif soft == "maxcluster":
         # "2l4e"

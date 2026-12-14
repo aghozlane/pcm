@@ -198,13 +198,15 @@ process HOMOLOGY_MODELLING {
 
     script:
     def qname = fam + '_' + fasta.baseName
-    def common = "-l model -f ${fasta} -pr ${db}/cleaned_pdb/ -j ${params.tools_dir} " +
+    def common = "-l model -f ${fasta} -pr ${db}/cleaned_pdb/ " +
                  "-q ${params.modelling_quality} -n ${params.model} -nb ${params.template} -t ${task.cpus} " +
                  "-pi blastp"
     """
     mkdir -p ref/${qname} tneg/${qname}
-    modeller_script.py ${common} -r ref/${qname}/ -pd ${db}/${fam}/${fam}_ref_pdb.faa
-    modeller_script.py ${common} -r tneg/${qname}/ -pd ${db}/${fam}/${fam}_tneg_pdb.faa
+    modeller_script.py ${common} -psi -r ref/${qname}/ -pd ${db}/${fam}/${fam}_ref_pdb.faa
+    # same PSIPRED restraints for the tneg side: computed once
+    horiz=\$(ls ref/${qname}/*_psipred.horiz 2>/dev/null | head -1)
+    modeller_script.py ${common} \${horiz:+-d \$horiz} -r tneg/${qname}/ -pd ${db}/${fam}/${fam}_tneg_pdb.faa
 
     collect_side() {
         # side is the first argument, dir the second
@@ -278,7 +280,7 @@ process STRUCTURAL_ALIGNMENT {
         fi
         cp \$best \$dir/\$model
         PDBRMSD.py -l ${fam} -q \$dir/\$model -t \$tdir -s TMalign \\
-            -p ${params.tools_dir} -r \$dir/ -b 1 -n ${task.cpus}
+            -p \$(dirname \$(command -v TMalign)) -r \$dir/ -b 1 -n ${task.cpus}
     }
     struct_side ${best_pdb_ref} ${summary_ref} ${fam}_candidates_ref_vs_ref ${db}/${fam}/ref_pdb/
     struct_side ${best_pdb_tneg} ${summary_tneg} ${fam}_candidates_tneg_vs_tneg ${db}/${fam}/tneg_pdb/
@@ -346,7 +348,7 @@ process PREDICT {
 workflow {
     if (params.help) {
         usage()
-        exit()
+        exit(0)
     }
 
     def table = familyTable(params.families_table)

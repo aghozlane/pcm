@@ -33,29 +33,43 @@ of 100,000 proteins.
 
 ## Installation
 
-PCM is deployed as a container (Docker, Singularity or Apptainer) driven by
-[Nextflow](https://www.nextflow.io/) (DSL2, Nextflow >= 24).
+PCM is a [Nextflow](https://www.nextflow.io/) pipeline (DSL2, Nextflow >= 24)
+whose tools come either from a container (Docker, Singularity, Apptainer) or
+from conda.
 
-### Container
+```bash
+curl -s https://get.nextflow.io | bash
+```
 
-A pre-built image is published at `ghcr.io/aghozlane/pcm`. To build it
-yourself you need a Modeller licence key (free for academic use,
+### Container (`-profile docker`, `singularity` or `apptainer`)
+
+The image `ghcr.io/aghozlane/pcm:<version>` is pulled automatically. It
+contains Python 3.12, R 4.4, Modeller 10, PSIPRED, TM-align, HMMER, MMseqs2,
+BLAST and Clustal Omega, all from conda (`container/environment.yml`). To
+build it yourself you need a Modeller licence key (free for academic use,
 <https://salilab.org/modeller/registration.html>):
 
 ```bash
 docker build --platform linux/amd64 --build-arg KEY_MODELLER=XXXX -t pcm container/
 ```
 
-The image contains Python 3.12, R 4.4 and Modeller 10, HMMER, MMseqs2, BLAST
-and Clustal Omega, plus TM-align and PSIPRED single-sequence taken unchanged from
-the published PCM image, so that the TM-align scores and the PSIPRED
-restraints used for modelling stay comparable with the learning set.
+A `KEY_MODELLER` variable set at run time overrides the key of the image.
 
-### Nextflow
+### Conda (`-profile conda`, no container)
+
+Nextflow creates the environment of `container/environment.yml` at the first
+run; Modeller asks for its licence key at that point:
 
 ```bash
-curl -s https://get.nextflow.io | bash
+export KEY_MODELLER=XXXX
+nextflow run pcm.nf -profile conda,test
 ```
+
+The bioconda builds of PSIPRED and TM-align give outputs identical to the
+binaries of the PCM v1 image used for the learning set. Linux x86-64 is the
+reference platform. Modeller on Apple Silicon (osx-arm64) runs about twice
+as fast as the emulated amd64 container but does not reproduce the x86-64
+models bit for bit.
 
 ## Running PCM
 
@@ -123,7 +137,9 @@ the original pipeline were the slow ones and are not used any more.
 
 The family databases (HMMs, reference / negative template sequences and
 structures) and the classifier learning set live in `database/`. They are
-distributed with the repository for now.
+distributed with the repository for now, and archived on Zenodo
+([doi:10.5281/zenodo.25191834](https://doi.org/10.5281/zenodo.25191834)):
+`scripts/download_database.sh [target_dir]` downloads and checks the archive.
 
 ### The classifier
 

@@ -28,6 +28,7 @@ jobs:
           ./nextflow -version | head -2
       - name: Run pipeline with stubs (workflow logic)
         run: |
+          ./nextflow run pcm.nf --help
           ./nextflow run pcm.nf -profile test -stub-run -w work_ci
         env:
           NXF_HOME: ${{ runner.temp }}/nxf

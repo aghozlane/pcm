@@ -66,6 +66,16 @@ def test_extract_info_tmalign(pdbrmsd):
     assert len(res[2]) == len(res[3]) == 140
 
 
+def test_extract_info_tmalign_2024_layout(pdbrmsd):
+    # bioconda TM-align 20240303 ("Structure_N", "(normalized by ... L=")
+    # on the same pair: same scores and alignment as the PCM v1 binary
+    regex = pdbrmsd.get_regex("TMalign")
+    old = pdbrmsd.extract_info(str(DATA / "tmalign_1LQK_1NPB.txt"), regex)
+    new = pdbrmsd.extract_info(str(DATA / "tmalign2024_1LQK_1NPB.txt"),
+                               regex)
+    assert new == old
+
+
 def test_extract_info_mammoth(pdbrmsd):
     regex = pdbrmsd.get_regex("mammoth")
     res = pdbrmsd.extract_info(str(DATA / "mammoth_1LQK_1NPB.txt"), regex)

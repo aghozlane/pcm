@@ -21,6 +21,7 @@ import sys
 import time
 import urllib.request
 import urllib.error
+import shutil
 import subprocess
 import re
 import csv
@@ -170,9 +171,11 @@ class ModelingConfig:
         self.config.set("PDB_config", "jackhmmer", "%path_softjackhmmer "
                         "--cpu %proc  -o %output %multifasta %database")
         self.config.add_section('Alignment_config')
+        # no --threads: a few sequences only, and the bioconda clustalo for
+        # macOS is built without OpenMP (any --threads is fatal)
         self.config.set('Alignment_config', 'clustalo',
                         "%path_softclustalo -i %multifasta -o %output "
-                        "--threads=%proc --auto -t Protein --outfmt=fa")
+                        "--auto -t Protein --outfmt=fa")
         self.config.set('Alignment_config', 'clustalw2',
                         "%path_softclustalw2 -INFILE=%multifasta "
                         "-OUTPUT=PIR -OUTFILE=%output")
@@ -358,9 +361,8 @@ def get_arguments():
                         "residue(s) should be added to the alignment "
                         "software (choose model + templates).")
     parser.add_argument('-psi', dest='run_psipred', action="store_true",
-                        default=False, help='Run Psipred software.')
-    parser.add_argument('-j', dest='path_psipred', type=isdir, default=None,
-                        action=FullPaths, help='Path to Psipred software.')
+                        default=False, help='Run PSIPRED (single sequence, '
+                        'seq2mtx/psipred/psipass2 from the PATH).')
     parser.add_argument('-d', dest='psipred', type=isfile, default=None,
                         action=FullPaths,
                         help='Psipred file used for modeling and checking the '
@@ -1123,15 +1125,47 @@ def write_extract_fasta(multifasta_data, model):
     return out_file
 
 
-def run_secondary_structure_pred(conf_data, multifasta_file, model,
-                                 path_psipred, thread):
-    """
-    """
+def psipred_data_dir():
+    """Directory of the PSIPRED weights: $PSIPRED_DATA, else the conda layout
+    (<prefix>/share/psipred/data), else the legacy one (<bindir>/data)."""
+    psipred = shutil.which("psipred")
+    if not psipred:
+        sys.exit("psipred is not in the PATH")
+    bindir = os.path.dirname(os.path.realpath(psipred))
+    for data in (os.environ.get("PSIPRED_DATA"),
+                 os.path.join(os.path.dirname(bindir), "share", "psipred",
+                              "data"),
+                 os.path.join(bindir, "data")):
+        if data and os.path.isfile(os.path.join(data, "weights.dat")):
+            return data
+    sys.exit("PSIPRED weights not found, set PSIPRED_DATA")
+
+
+def run_secondary_structure_pred(multifasta_file, model):
+    """Single-sequence PSIPRED: the commands of runpsipred_single, run
+    directly (that csh script finds its binaries through $CONDA_PREFIX).
+    Returns the .horiz file (in the working directory)."""
     multifasta_data = get_multifasta_data(multifasta_file)
     fasta_file = write_extract_fasta(multifasta_data, model)
-    run_command(replace_motif(conf_data.hdict['psipred'], path_psipred, "", "",
-                              "", thread, "", fasta_file, ""))
-    return fasta_file.replace(".fasta", ".horiz")
+    root = os.path.splitext(os.path.basename(fasta_file))[0]
+    data = psipred_data_dir()
+    weights = [os.path.join(data, w) for w in
+               ("weights.dat", "weights.dat2", "weights.dat3")]
+    try:
+        with open(root + ".mtx", "wt") as mtx:
+            subprocess.check_call(["seq2mtx", fasta_file], stdout=mtx)
+        with open(root + ".ss", "wt") as ss:
+            subprocess.check_call(["psipred", root + ".mtx"] + weights,
+                                  stdout=ss)
+        with open(root + ".horiz", "wt") as horiz:
+            subprocess.check_call(["psipass2",
+                                   os.path.join(data, "weights_p2.dat"),
+                                   "1", "1.0", "1.0", root + ".ss2",
+                                   root + ".ss"], stdout=horiz)
+    except (OSError, subprocess.CalledProcessError) as e:
+        sys.exit("PSIPRED failed: {0}".format(e))
+    os.remove(root + ".mtx")
+    return root + ".horiz"
 
 
 def load_psipred(psipred_file):
@@ -2317,16 +2351,11 @@ def main():
         and not args.model_name):
         args.model_name = get_model(args.alignment_file, pdb_codes)
     # Run psipred
-    if (args.run_psipred or args.path_psipred) and args.multifasta_file:
+    if args.run_psipred and args.multifasta_file:
         print("Run psipred")
-        if not args.path_psipred:
-            args.path_psipred = ""
-        args.psipred = run_secondary_structure_pred(conf_data,
-                                                    args.multifasta_file,
-                                                    args.model_name,
-                                                    args.path_psipred,
-                                                    args.thread)
-    elif (args.run_psipred or args.path_psipred) and not args.multifasta_file:
+        args.psipred = run_secondary_structure_pred(args.multifasta_file,
+                                                    args.model_name)
+    elif args.run_psipred and not args.multifasta_file:
         sys.exit("Please indicate the path to multifasta/fasta file containing"
                  " the sequence of the protein of interest")
     # Load psipred file

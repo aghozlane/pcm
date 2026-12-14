@@ -88,6 +88,66 @@ def test_write_extract_fasta_requires_model_name(modeller_script, tmp_path,
         modeller_script.write_extract_fasta(data, None)
 
 
+def _fake_psipred(tmp_path):
+    """seq2mtx/psipred/psipass2 stand-ins logging their arguments, in a
+    conda-like prefix (<prefix>/bin, <prefix>/share/psipred/data)."""
+    prefix = tmp_path / "prefix"
+    (prefix / "bin").mkdir(parents=True)
+    data = prefix / "share" / "psipred" / "data"
+    data.mkdir(parents=True)
+    for w in ("weights.dat", "weights.dat2", "weights.dat3",
+              "weights_p2.dat"):
+        (data / w).write_text("w")
+    log = tmp_path / "calls.log"
+    for tool in ("seq2mtx", "psipred", "psipass2"):
+        exe = prefix / "bin" / tool
+        exe.write_text("#!/bin/sh\necho %s \"$@\" >> %s\necho out-%s\n"
+                       % (tool, log, tool))
+        exe.chmod(0o755)
+    return prefix, data, log
+
+
+def test_run_psipred_single_sequence_commands(modeller_script, tmp_path,
+                                              monkeypatch):
+    # same three commands as runpsipred_single, without $CONDA_PREFIX
+    prefix, data, log = _fake_psipred(tmp_path)
+    monkeypatch.setenv("PATH", "{0}:{1}".format(prefix / "bin",
+                                                os.environ["PATH"]))
+    monkeypatch.delenv("PSIPRED_DATA", raising=False)
+    monkeypatch.delenv("CONDA_PREFIX", raising=False)
+    work = tmp_path / "work"
+    work.mkdir()
+    monkeypatch.chdir(work)
+    horiz = modeller_script.run_secondary_structure_pred(
+        str(MC / "protein198.fasta"), "protein198")
+    assert horiz == "protein198_psipred.horiz"
+    assert (work / horiz).read_text() == "out-psipass2\n"
+    assert (work / "protein198_psipred.ss").read_text() == "out-psipred\n"
+    assert not (work / "protein198_psipred.mtx").exists()
+    d = str(data)
+    assert log.read_text().splitlines() == [
+        "seq2mtx protein198_psipred.fasta",
+        "psipred protein198_psipred.mtx {0}/weights.dat {0}/weights.dat2 "
+        "{0}/weights.dat3".format(d),
+        "psipass2 {0}/weights_p2.dat 1 1.0 1.0 protein198_psipred.ss2 "
+        "protein198_psipred.ss".format(d)]
+
+
+def test_psipred_data_dir(modeller_script, tmp_path, monkeypatch):
+    prefix, data, _ = _fake_psipred(tmp_path)
+    monkeypatch.setenv("PATH", str(prefix / "bin"))
+    monkeypatch.delenv("PSIPRED_DATA", raising=False)
+    assert modeller_script.psipred_data_dir() == str(data)
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "weights.dat").write_text("w")
+    monkeypatch.setenv("PSIPRED_DATA", str(other))
+    assert modeller_script.psipred_data_dir() == str(other)
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    with pytest.raises(SystemExit):
+        modeller_script.psipred_data_dir()
+
+
 def test_get_pdb_sequence(modeller_script):
     seqdict = {"ALA": "A", "ARG": "R", "ASN": "N", "ASP": "D", "CYS": "C",
                "GLU": "E", "GLN": "Q", "GLY": "G", "HIS": "H", "ILE": "I",
@@ -166,13 +226,20 @@ def test_modelingconfig_reads_python2_file(modeller_script, tmp_path):
 
 def test_modelingconfig_write_matches_python2_except_url(modeller_script,
                                                          tmp_path):
+    # two intended differences: the live PDB URL, and no clustalo --threads
+    # (bioconda clustalo for macOS has no OpenMP)
     conf = modeller_script.ModelingConfig(None, str(tmp_path) + os.sep)
     got = (tmp_path / "modelingconfig.cfg").read_text().splitlines()
     exp = (MC / "modelingconfig.cfg").read_text().splitlines()
     assert len(got) == len(exp)
     diffs = [i for i, (a, b) in enumerate(zip(got, exp)) if a != b]
-    assert len(diffs) == 1
-    assert got[diffs[0]] == "download_url = https://files.rcsb.org/download/"
+    assert sorted(got[i] for i in diffs) == [
+        "clustalo = %path_softclustalo -i %multifasta -o %output --auto "
+        "-t Protein --outfmt=fa",
+        "download_url = https://files.rcsb.org/download/"]
+    assert [exp[i] for i in diffs if exp[i].startswith("clustalo")] == [
+        "clustalo = %path_softclustalo -i %multifasta -o %output "
+        "--threads=%proc --auto -t Protein --outfmt=fa"]
     assert conf.hdict["clustalo"].startswith("%path_softclustalo")
 
 
