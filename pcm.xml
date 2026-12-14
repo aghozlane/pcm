@@ -53,7 +53,7 @@ bash $__tool_directory__/nextflow run $__tool_directory__/pcm.nf -profile singul
 		  <option value="tetX">Tet(X)</option>
 		  <option value="van">Van ligase</option>
 		</param>
-		<param name="input_hfinder_threshold" type="float" min="1E-50" max="10" value="1E-5" label="E-value threshold for candidate selection" help="--hfinder_evalue; Set the e-value threshold to search candidates; Setting this higher selects more candidates; default=1E-5"/>
+		<param name="input_hfinder_threshold" type="float" min="1E-50" max="10" value="1E-3" label="E-value threshold for candidate selection" help="--hfinder_evalue; Set the e-value threshold to search candidates; Setting this higher selects more candidates; default=1E-3"/>
 		<param name="modelling_quality" type="select" label="Quality level of the modelisation" help="--modelling_quality; Set the modelling quality level; Setting this higher makes the PCM more precise with an increase of calculation time; default=fast"> 
 			<option value="fast" selected="true">Fast</option>
 			<option value="normal">Normal</option>

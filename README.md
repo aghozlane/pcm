@@ -86,7 +86,7 @@ your local config (`-c my.config`).
 | `--out` | `results` | output directory |
 | `--candidates` | – | TSV `family<TAB>sequence_name` to model directly (skips the search) |
 | `--family` | the 22 ARD families | comma-separated families (see `database/families.tsv`) |
-| `--hfinder_evalue` | `1e-5` | e-value threshold of the candidate search |
+| `--hfinder_evalue` | `1e-3` | e-value threshold of the candidate search |
 | `--modelling_quality` | `fast` | Modeller quality level, `fast`/`normal`/`high` |
 | `--model` | `6` | number of models per template set |
 | `--template` | `3` | number of templates used for modelling |
@@ -113,7 +113,9 @@ On the example proteome (48,371 proteins, 22 families, E <= 1e-5) the HMM
 search finds 482 candidates and MMseqs2 alone 317: MMseqs2 misses 214 of
 the HMM candidates, remote homologues (median E-value 1e-8) that are the
 target of PCM, while it finds 49 that the HMMs miss. The union gives 531
-candidates. The HMM search itself is the fastest step (2 s for the 22
+candidates, and 673 at the default E <= 1e-3 (the classifier sorts out the
+extra false positives, at the cost of more candidates to model). The HMM
+search itself is the fastest step (2 s for the 22
 families); BLAST and SSEARCH searches and the per-pair clustalo check of
 the original pipeline were the slow ones and are not used any more.
 

@@ -62,7 +62,7 @@ def get_arguments():
                         help='Proteins to search (fasta).')
     parser.add_argument('-db', dest='database_mmseqs', default=None,
                         help='MMseqs2 database of -d (default: -d).')
-    parser.add_argument('-e', dest='e_value', type=float, default=1e-5,
+    parser.add_argument('-e', dest='e_value', type=float, default=1e-3,
                         help='E-value threshold of both searches.')
     parser.add_argument('-lmin', dest='length_min', type=int, default=None,
                         help='Minimum candidate length.')
