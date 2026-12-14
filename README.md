@@ -71,6 +71,22 @@ reference platform. Modeller on Apple Silicon (osx-arm64) runs about twice
 as fast as the emulated amd64 container but does not reproduce the x86-64
 models bit for bit.
 
+### Bioconda (`pcm` command)
+
+The bioconda package installs the pipeline and its tools, except Modeller,
+which bioconda cannot distribute: it comes from the salilab channel with
+your licence key.
+
+```bash
+KEY_MODELLER=XXXX conda create -n pcm -c conda-forge -c bioconda -c salilab pcm modeller
+conda activate pcm
+pcm -profile test                      # check the installation
+pcm --in proteome.faa --out results    # = nextflow run <env>/share/pcm/pcm.nf
+```
+
+The database is downloaded at the first run into `<env>/share/pcm/database`;
+`pcm-download-db <dir>` downloads it elsewhere (then `--database <dir>`).
+
 ## Running PCM
 
 For this example we search resistance genes in the proteome of a species
@@ -248,7 +264,7 @@ The other files are intermediate results.
 
 ## Testing
 
-A small end-to-end run with stubbed (no container) commands:
+A small end-to-end run with stubbed commands (workflow logic only):
 
 ```bash
 nextflow run pcm.nf -profile test -stub-run
@@ -258,6 +274,16 @@ Python unit tests (run inside the container, or with a local Python 3):
 
 ```bash
 python -m pytest tests/python
+```
+
+Real runs (`.github/workflows/real-run.yml`, in the container): the test
+proteome, then a sample of 119 proteins of the hs_10_4 gut catalogue whose
+PCM 1 predictions are known (`tests/validation/hs_10_4`); the predictions are
+compared with those of PCM 1:
+
+```bash
+nextflow run pcm.nf -profile docker --in tests/validation/hs_10_4/proteins.faa --out val
+python tests/validation/compare_v1.py val/prediction_output.tsv tests/validation/hs_10_4/pcm_v1.tsv
 ```
 
 ## Citation
