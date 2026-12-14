@@ -68,7 +68,8 @@ The bioconda builds of PSIPRED and TM-align give outputs identical to the
 binaries of the PCM v1 image used for the learning set. Linux x86-64 is the
 reference platform. Modeller on Apple Silicon (osx-arm64) runs about twice
 as fast as the emulated amd64 container but does not reproduce the x86-64
-models bit for bit.
+models bit for bit; nor do AMD and Intel x86-64 processors reproduce each
+other's models (see Testing).
 
 ### Bioconda (`pcm` command)
 
@@ -292,11 +293,16 @@ nextflow run pcm.nf -profile docker --in tests/validation/hs_10_4/proteins.faa -
 python tests/validation/compare_v1.py val/prediction_output.tsv tests/validation/hs_10_4/pcm_v1.tsv
 ```
 
-Results of version 2.0.0 on the 119 proteins (Linux container): 116 are
-predicted again in the same family, with the PCM 1 class for 99 of them
-(85 %) and for 71 of the 73 confident PCM 1 calls; the TM-scores reproduce
-those of PCM 1 (Pearson r 0.99). The disagreements are mostly borderline
-PCM 1 calls (details in `tests/validation/hs_10_4/README.md`).
+Results of version 2.0.0 on the 119 proteins (Linux container, AMD EPYC):
+116 are predicted again in the same family, with the PCM 1 class for 99 of
+them (85 %) and for 71 of the 73 confident PCM 1 calls; the TM-scores
+reproduce those of PCM 1 (Pearson r 0.99). The disagreements are mostly
+borderline PCM 1 calls (details in `tests/validation/hs_10_4/README.md`).
+
+Runs are reproducible on the same CPU family only: an AMD and an Intel run
+of the same image differ slightly on every candidate (TM-scores within
+0.012 in median, up to 0.12) and give a different class for 3 of the 41
+proteins of the pull-request subset (34 and 37 agree with PCM 1).
 
 ## Citation
 

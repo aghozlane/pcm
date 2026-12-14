@@ -32,8 +32,9 @@ python ../compare_v1.py results/prediction_output.tsv pcm_v1.tsv [--max-rank 1]
 
 | run | predicted again | Ref/tneg agreement | on confident PCM 1 calls | TM-score r (ref, tneg) |
 |---|---|---|---|---|
-| whole sample, Linux container (CI) | 116/119 | 99/116 (85 %) | 71/73 | 0.99, 0.98 |
-| rank 1, Linux container (CI) | 41/41 | 34/41 (83 %) | 23/23 | 1.00, 0.96 |
+| whole sample, Linux container, AMD EPYC (CI) | 116/119 | 99/116 (85 %) | 71/73 | 0.99, 0.98 |
+| rank 1, Linux container, AMD EPYC (CI) | 41/41 | 34/41 (83 %) | 23/23 | 1.00, 0.96 |
+| rank 1, Linux container, Intel Xeon (CI) | 41/41 | 37/41 (90 %) | 23/23 | 0.99, 0.98 |
 | whole sample, conda osx-arm64 | 116/119 | 101/116 (87 %) | 72/73 | 0.99, 0.99 |
 
 Confident PCM 1 calls: `Very_likely_ref`, `Likely_ref`, and `Not_a_ref`
@@ -46,9 +47,15 @@ disagreements are on borderline PCM 1 calls (`Fair_ref` 18/25 agree,
 PCM 1 `tneg` candidates that the hmmsearch + MMseqs2 search does not retain
 in any family.
 
-The Linux container is the reference platform: Modeller on osx-arm64 does
-not reproduce the x86-64 models bit for bit, and the two runs of the whole
-sample give the same class for 127 of 139 candidates.
+Reproducibility: the results are identical between runs on the same CPU
+family (two runs on different AMD EPYC models: 50 of 50 rows identical),
+not across CPU families. GitHub runners are AMD EPYC or Intel Xeon: on the
+41 proteins, the AMD and Intel runs differ on every row (TM-score median
+absolute difference 0.004 on the reference side, 0.012 on the negative
+side, up to 0.12) and give a different class for 3 candidates; the
+osx-arm64 and Linux (AMD) runs of the whole sample give the same class for
+127 of 139 candidates. The CPU model of a run is in
+`pipeline_info/report.html` (`cpu_model`).
 
 The CI fails below 90 % predicted, 80 % agreement, or 95 % agreement on the
 confident calls.
