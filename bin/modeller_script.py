@@ -1089,7 +1089,9 @@ def get_parallel(process):
      Returns:
       List of worker
     """
-    job_worker = job()
+    # the workers are local: listen on localhost (the default, the address of
+    # the host name, cannot be bound on some machines, e.g. macOS)
+    job_worker = job(host="localhost")
     for _ in range(0, process):
         job_worker.append(local_slave())
     return job_worker

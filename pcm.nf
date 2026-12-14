@@ -52,16 +52,6 @@ def familyTable(path) {
     return table
 }
 
-def renameCandidates(fam) {
-    return """
-    if [ -f "${fam}_candidates/all_protein_homology.fasta" ]; then
-        mv ${fam}_candidates/all_protein_homology.fasta ${fam}_candidates/${fam}_candidates.fasta
-        mv ${fam}_candidates/all_hit_length.tsv ${fam}_candidates/${fam}_candidates_hit_length.tsv 2>/dev/null || true
-        mv ${fam}_candidates/all_hit_properties.tsv ${fam}_candidates/${fam}_candidates_hit_properties.tsv 2>/dev/null || true
-    fi
-    """
-}
-
 /*
  * Rename sequences to protein<N> (safe names for every tool) and keep the mapping.
  */
@@ -154,15 +144,13 @@ process SEARCH_CANDIDATES {
 
     output:
     tuple val(fam), path("${fam}_candidates/${fam}_candidates.fasta"), optional: true, emit: candidates
-    path "${fam}_candidates/*.tsv", optional: true, emit: summary
+    path "${fam}_candidates/*_hit_*.tsv", optional: true, emit: summary
 
     script:
     """
     mkdir -p ${fam}_candidates tmp
-    hfinder.py -q ${ref_faa} -qm ${hmm} -d ${fasta} -db targetDB -tmp tmp -s hmmsearch mmseqs \\
-        -e ${params.hfinder_evalue} -lmin ${lmin} -lmax ${lmax} -b extract cumulative fastcheck \\
-        -r ${fam}_candidates/ -n 1 -t ${task.cpus}
-    ${renameCandidates(fam)}
+    hfinder.py -q ${ref_faa} -m ${hmm} -d ${fasta} -db targetDB -tmp tmp -e ${params.hfinder_evalue} \\
+        -lmin ${lmin} -lmax ${lmax} -o ${fam}_candidates/${fam}_candidates -t ${task.cpus}
     """
 
     stub:
