@@ -2,9 +2,11 @@
 """Compare the predictions of a PCM run with the PCM 1 predictions of the
 same proteins (hs_10_4 validation sample, see README.md).
 
-Prints a Markdown summary (agreement on the Ref / tneg class, TM-scores,
-per family) and exits 1 when the share of PCM 1 candidates predicted again,
-or the class agreement, is below the given minimum."""
+Prints a Markdown summary (agreement on the Ref / tneg class, overall and
+on the confident PCM 1 calls, TM-scores, per family) and exits 1 when the
+share of PCM 1 candidates predicted again, or an agreement, is below the
+given minimum. Confident PCM 1 calls: Very_likely_ref, Likely_ref, and
+Not_a_ref with a probability of the Ref class below 0.25."""
 
 import argparse
 import csv
@@ -47,6 +49,14 @@ def pearson(x, y):
     return sxy / math.sqrt(sxx * syy) if sxx and syy else float("nan")
 
 
+def confident(row):
+    """Confident PCM 1 call (see the module docstring)."""
+    if row["prediction_v1"] in ("Very_likely_ref", "Likely_ref"):
+        return True
+    return (row["prediction_v1"] == "Not_a_ref"
+            and float(row["prob_ref_v1"]) < 0.25)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("prediction", help="prediction_output.tsv of the run")
@@ -57,6 +67,8 @@ def main():
                         help="minimum share of PCM 1 candidates predicted")
     parser.add_argument("--min-agreement", type=float, default=0.0,
                         help="minimum Ref/tneg agreement with PCM 1")
+    parser.add_argument("--min-confident-agreement", type=float, default=0.0,
+                        help="minimum agreement on the confident PCM 1 calls")
     args = parser.parse_args()
 
     v1 = read_v1(args.v1, args.max_rank)
@@ -80,6 +92,9 @@ def main():
     n = len(common)
     agreement = agree / n if n else 0.0
     predicted = n / len(v1) if v1 else 0.0
+    sure = [k for k in common if confident(v1[k])]
+    sure_agree = sum(v1[k]["class_v1"] == v2[k]["response"] for k in sure)
+    sure_agreement = sure_agree / len(sure) if sure else 1.0
 
     print("## PCM vs PCM 1 on the hs_10_4 validation sample\n")
     print("| | |\n|---|---|")
@@ -88,6 +103,10 @@ def main():
         n, predicted))
     print("| Ref/tneg agreement | {0}/{1} ({2:.1%}) |".format(
         agree, n, agreement))
+    print("| agreement on the confident PCM 1 calls | {0}/{1} ({2:.1%}) |"
+          .format(sure_agree, len(sure), sure_agreement))
+    print("| agreement on the other PCM 1 calls | {0}/{1} |".format(
+        agree - sure_agree, n - len(sure)))
     for side in ("ref", "tneg"):
         x = [float(v1[k]["tm_{0}_v1".format(side)]) for k in common]
         y = [float(v2[k]["TM.score_TMalign_{0}".format(side)]) for k in common]
@@ -117,6 +136,9 @@ def main():
     if agreement < args.min_agreement:
         failed.append("agreement {0:.1%} < {1:.1%}".format(
             agreement, args.min_agreement))
+    if sure_agreement < args.min_confident_agreement:
+        failed.append("agreement on the confident calls {0:.1%} < {1:.1%}"
+                      .format(sure_agreement, args.min_confident_agreement))
     if failed:
         print("\nFAILED: " + "; ".join(failed))
         sys.exit(1)

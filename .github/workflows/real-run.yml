@@ -61,9 +61,11 @@ jobs:
             --out results_hs_10_4 -w work_hs_10_4 --cpu 2 --cpu_candidates 2
       - name: Compare with PCM 1
         run: |
+          set -o pipefail
           python3 tests/validation/compare_v1.py results_hs_10_4/prediction_output.tsv \
             tests/validation/hs_10_4/pcm_v1.tsv --max-rank $MAX_RANK \
-            --min-predicted 0.85 --min-agreement 0.75 | tee -a $GITHUB_STEP_SUMMARY
+            --min-predicted 0.9 --min-agreement 0.8 --min-confident-agreement 0.95 \
+            | tee -a $GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
