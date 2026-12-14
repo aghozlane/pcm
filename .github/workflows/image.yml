@@ -1,0 +1,43 @@
+name: image
+
+# Container image of the pipeline (container/Dockerfile), published to
+# ghcr.io/aghozlane/pcm:<version> for every vX.Y.Z tag. On pull requests that
+# touch the container, the image is only built (and its tools run).
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths: ['container/**', '.github/workflows/image.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        if: github.event_name != 'pull_request'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=raw,value=dev,enable=${{ github.event_name == 'workflow_dispatch' }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: container
+          platforms: linux/amd64
+          build-args: KEY_MODELLER=${{ secrets.KEY_MODELLER }}
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}

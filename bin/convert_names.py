@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 #    This program is free software: you can redistribute it and/or modify
 #    it under the terms of the GNU General Public License as published by
@@ -11,10 +11,12 @@
 #    A copy of the GNU General Public License is available at
 #    http://www.gnu.org/licenses/gpl-3.0.html
 
-"""Convert names"""
+"""Rename the sequences of a protein fasta file (plain or gzipped)
+protein1, protein2... and write the code -> original header table."""
 
-import os
 import argparse
+import gzip
+import os
 import sys
 
 def isfile(path):
@@ -55,6 +57,15 @@ def fill(text, width=80):
     return os.linesep.join(text[i:i+width] for i in range(0, len(text), width))
 
 
+def open_fasta(path):
+    """Text handle on a plain or gzipped file (detected from its content).
+    surrogateescape keeps arbitrary header bytes untouched."""
+    with open(path, "rb") as handle:
+        gzipped = handle.read(2) == b"\x1f\x8b"
+    opener = gzip.open if gzipped else open
+    return opener(path, "rt", encoding="utf-8", errors="surrogateescape")
+
+
 #==============================================================
 # Main program
 #==============================================================
@@ -66,7 +77,10 @@ def main():
     count_prot = 0
     seq = ""
     header = ""
-    with open(args.input_file, "rt") as input_file, open(args.output_file, "wt") as output_file, open(args.association_file, "wt") as association_file:
+    # surrogateescape keeps arbitrary header bytes untouched (Python 2 behaviour)
+    with open_fasta(args.input_file) as input_file, \
+            open(args.output_file, "wt", encoding="utf-8", errors="surrogateescape") as output_file, \
+            open(args.association_file, "wt", encoding="utf-8", errors="surrogateescape") as association_file:
         association_file.write("\"Code\"\t\"Name\"\n")
         for line in input_file:
             if line.startswith(">"):
@@ -80,7 +94,7 @@ def main():
                 seq += line.strip().replace("\n", "")
         if len(seq) > 0:
             output_file.write(">protein{}\n{}\n".format(count_prot, fill(seq)))
-            association_file.write("\"protein{}\"\t\"{}\"\n".format(count_prot, header))
+            association_file.write("protein{}\t\"{}\"\n".format(count_prot, header))
 
 
 

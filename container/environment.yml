@@ -1,0 +1,27 @@
+name: pcm
+channels:
+  - salilab
+  - conda-forge
+  - bioconda
+dependencies:
+  # pipeline scripts: standard library only
+  - python=3.12
+  - modeller=10.9
+  # candidate search / template identification / alignment
+  - hmmer
+  - blast
+  - mmseqs2
+  - clustalo
+  # secondary structure restraints / structural comparison
+  # (identical outputs to the binaries of the PCM v1 image)
+  - psipred=4.0
+  - tmalign=20240303
+  # classification report
+  - r-base=4.4
+  - r-e1071
+  - r-rmarkdown
+  - r-knitr
+  - r-ggplot2
+  - r-proc
+  - r-dt
+  - pandoc

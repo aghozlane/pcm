@@ -1,297 +1,320 @@
-
 # PCM : Pairwise Comparative Modelling
-[Amine Ghozlane](https://research.pasteur.fr/fr/member/amine-ghozlane/) (amine.ghozlane@pasteur.fr) (@xealf8)
+
+[Amine Ghozlane](https://research.pasteur.fr/fr/member/amine-ghozlane/) (amine.ghozlane@pasteur.fr)
+
+PCM is a generic method using homology modelling to increase the specificity of
+functional prediction of proteins, especially when they are distantly related
+from proteins for which a function is known. The principle is to build
+structural models of a candidate against (i) the reference templates of a
+given family and (ii) a set of negative templates, and to assess which set
+fits the candidate better using a series of model-quality and structural
+alignment scores.
+
+<img src="flowchart.png" align="center" />
 
 ## Contents
 
-- [Introduction](#introduction)
 - [Usage](#usage)
 - [Installation](#installation)
 - [Running PCM](#running-pcm)
 - [Results](#results)
 - [Dependencies](#dependencies)
+- [Testing](#testing)
 - [Citation](#citation)
 - [Contact](#contact)
 
-
-## Introduction
-
-PCM is a generic method using homology modelling to increase the specificity of functional prediction of proteins, especially
-when they are distantly related from proteins for which a function is known. The principle of PCM is to
-build structural models and assess their relevance using a specific training approach. PCM uses the
-list of sequences of reference proteins from a given family, the structures related to this family (they
-will be used as structural templates in the PDB format) and a series of negative references.
-The pcm process follow this dag:
-<img src="flowchart.png" align="center" />
-
-
 ## Usage
 
-PCM is available on [galaxy](https://galaxy.pasteur.fr/) in section Microbiome_analysis/PCM.
-A tutorial is available [here](example/PCM_in_galaxy.pdf). This version is restrained to investigate a catalogue of 100,000 proteins.
+PCM is also available on [Galaxy](https://galaxy.pasteur.fr/) in the
+`Microbiome_analysis/PCM` section. A tutorial is available in
+`example/PCM_in_galaxy.pdf`; the Galaxy flavour is restricted to a catalogue
+of 100,000 proteins.
 
 ## Installation
 
-PCM is deployed using [singularity](https://singularity.lbl.gov/) and nextflow.
-To install singularity on a Linux platform, follow these commands:
-```
-VERSION=2.5.2
-wget https://github.com/singularityware/singularity/releases/download/$VERSION/singularity-$VERSION.tar.gz
-tar xvf singularity-$VERSION.tar.gz
-cd singularity-$VERSION
-./configure --prefix=/usr/local
-make
-sudo make install
-```
-It is recommanded to install singularity as root. NEWUSER namespace runtime error can occur on Red Hat system when singularity is installed by an user (see  https://github.com/sylabs/singularity/issues/415).
-Download PCM singularity image (warning: the file is heavy ~ 1Go):
-```
-wget https://zenodo.org/record/7432803/files/pcm_202010.img
-```
-Install nextflow:
-```
+PCM is a [Nextflow](https://www.nextflow.io/) pipeline (DSL2, Nextflow >= 24)
+whose tools come either from a container (Docker, Singularity, Apptainer) or
+from conda.
+
+```bash
 curl -s https://get.nextflow.io | bash
 ```
 
+### Container (`-profile docker`, `singularity` or `apptainer`)
+
+The image `ghcr.io/aghozlane/pcm:<version>` is pulled automatically. It
+contains Python 3.12, R 4.4, Modeller 10, PSIPRED, TM-align, HMMER, MMseqs2,
+BLAST and Clustal Omega, all from conda (`container/environment.yml`). To
+build it yourself you need a Modeller licence key (free for academic use,
+<https://salilab.org/modeller/registration.html>):
+
+```bash
+docker build --platform linux/amd64 --build-arg KEY_MODELLER=XXXX -t pcm container/
+```
+
+A `KEY_MODELLER` variable set at run time overrides the key of the image.
+
+### Conda (`-profile conda`, no container)
+
+Nextflow creates the environment of `container/environment.yml` at the first
+run; Modeller asks for its licence key at that point:
+
+```bash
+export KEY_MODELLER=XXXX
+nextflow run pcm.nf -profile conda,test
+```
+
+The bioconda builds of PSIPRED and TM-align give outputs identical to the
+binaries of the PCM v1 image used for the learning set. Linux x86-64 is the
+reference platform. Modeller on Apple Silicon (osx-arm64) runs about twice
+as fast as the emulated amd64 container but does not reproduce the x86-64
+models bit for bit; nor do AMD and Intel x86-64 processors reproduce each
+other's models (see Testing).
+
+### Bioconda (`pcm` command)
+
+The bioconda package installs the pipeline and its tools, except Modeller,
+which bioconda cannot distribute: it comes from the salilab channel with
+your licence key.
+
+```bash
+KEY_MODELLER=XXXX conda create -n pcm -c conda-forge -c bioconda -c salilab pcm modeller
+conda activate pcm
+pcm -profile test                      # check the installation
+pcm --in proteome.faa --out results    # = nextflow run <env>/share/pcm/pcm.nf
+```
+
+The database is downloaded at the first run into `<env>/share/pcm/database`;
+`pcm-download-db <dir>` downloads it elsewhere (then `--database <dir>`).
+
 ## Running PCM
 
-### Start
+For this example we search resistance genes in the proteome of a species
+(see `example/phylogeny.png`); the sequence set was obtained from NCBI.
 
-For this example we will search resistance genes in the proteome of the following species:
-<img src="example/phylogeny.png" align="center" />
-This set was obtained from NCBI. The computation can be performed with the following command:
-```
+```bash
 git clone https://github.com/aghozlane/pcm.git
 cd pcm
-# See help with
-nextflow pcm.nf --help
-# Run example calculation
-nextflow pcm.nf  --in example/example_proteome.faa --out result -w work/ -with-singularity pcm_202002.img
+nextflow run pcm.nf --help
+
+# candidate search over two families on the example proteome
+nextflow run pcm.nf -profile docker \
+  --in example/example_proteome.faa \
+  --out results \
+  --family fos,qnr
 ```
 
-### Command line options
+On Singularity/Apptainer clusters use the matching profile, e.g.
+`-profile apptainer,slurm`; the Slurm queue and cluster options are set in
+your local config (`-c my.config`).
 
+### Main options
 
+| Option | Default | Description |
+|---|---|---|
+| `--in` | example proteome | multifasta of protein sequences, plain or gzipped |
+| `--out` | `results` | output directory |
+| `--candidates` | – | TSV `family<TAB>sequence_name` to model directly (skips the search) |
+| `--family` | the 22 ARD families | comma-separated families (see `database/families.tsv`) |
+| `--hfinder_evalue` | `1e-3` | e-value threshold of the candidate search |
+| `--modelling_quality` | `fast` | Modeller quality level, `fast`/`normal`/`high` |
+| `--model` | `6` | number of models per template set |
+| `--template` | `3` | number of templates used for modelling |
+| `--cpu` / `--cpu_candidates` | `2` / `4` | CPUs per modelling / search task |
+| `--ignore_failed_models` | `true` | drop a failed candidate instead of stopping the run |
+| `--database` | `<pipeline dir>/database` | PCM database directory, downloaded from Zenodo at the first run |
+| `--model_rds` | `./model/pcm_svm.rds` | pre-trained SVM |
+
+`serpin` is a non-ARD family available in the database; request it
+explicitly with `--family` if you need it.
+
+### The candidate search
+
+For each family, the candidates are the union of two searches against the
+input proteins: `hmmsearch` with the family HMM, and a sensitive MMseqs2
+search (`-s 7.5 --max-seqs 10000`) with the family reference sequences, both
+at `--hfinder_evalue`. The MMseqs2 search is run once with the reference
+sequences of all the requested families (`bin/search_references.py`), which
+gives the same hits as one search per family (the E-value of a hit depends
+on the input proteins only) with one pass over the proteins and no index on
+disk: with 4 threads, on the example proteome replicated 10 times (483,710
+proteins, 22 families), 163 s instead of 173 s and no 2.1 GB index. The
+hits whose length is outside the family window
+(`database/families.tsv`) are dropped. Each candidate is then aligned with
+every reference sequence (MMseqs2, prefilter off) to report its identity,
+similarity and coverage with its closest reference
+(`<fam>_candidates_hit_properties.tsv`).
+
+On the example proteome (48,371 proteins, 22 families, E <= 1e-5) the HMM
+search finds 482 candidates and MMseqs2 alone 317: MMseqs2 misses 214 of
+the HMM candidates, remote homologues (median E-value 1e-8) that are the
+target of PCM, while it finds 49 that the HMMs miss. The union gives 531
+candidates, and 673 at the default E <= 1e-3 (the classifier sorts out the
+extra false positives, at the cost of more candidates to model). The HMM
+search itself is the fastest step (2 s for the 22
+families); BLAST and SSEARCH searches and the per-pair clustalo check of
+the original pipeline were the slow ones and are not used any more.
+
+### The database
+
+The family databases (HMMs, reference / negative template sequences and
+structures) and the classifier learning set are archived on Zenodo
+([doi:10.5281/zenodo.25191834](https://doi.org/10.5281/zenodo.25191834),
+243 MB). The pipeline downloads and checks (md5) the archive into `--database`
+at the first run when that directory has no `families.tsv`. To fetch it
+beforehand (e.g. on a cluster whose compute nodes have no internet access, or
+for a shared read-only installation):
+
+```bash
+./scripts/download_database.sh /path/to/pcm_database
+nextflow run pcm.nf --database /path/to/pcm_database ...
 ```
-N E X T F L O W  ~  version 19.01.0
-Launching `pcm.nf` [happy_blackwell] - revision: b2185a98ff
-pcm.nf --in <fasta_file> --out <output_dir> --cpus <nb_cpus> -w <temp_work_dir>
---in Multifasta file containing protein sequence (default /pasteur/homes/aghozlan/pcm/example/example_proteome.faa).
---out Output directory (default /pasteur/homes/aghozlan/pcm/example/res).
---cpu Number of cpus for homology modeling processing (default 6)
---cpu_candidates Number of cpus for candidates search (default 12)
---family Select the family to consider (default aac2,aac3_1,aac3_2,aac6,ant,aph,arnm,blaa,blab1,blab3,blac,blad,dfra,erm,fos,ldt,mcr,qnr,sul,tetM,tetX,van)
---hfinder_evalue E-value threshold to search candidates (default 0.00001)
---modelling_quality Level of quality of the homology modelling fast, normal or high (default fast)
---model Number of model calculated (default 6)
---template Number of template for modelling (default 3)
---bootstrap Number of bootstrap calculated during statistical analysis (default 10)
+
+### The classifier
+
+The classifier is a support vector machine (radial kernel) trained **once**
+on the PCM learning set and shipped as `model/pcm_svm.rds`; the pipeline
+only loads it at prediction time (fast and reproducible). To retrain it
+(after `scripts/download_database.sh` and updating `database/universal_model2.tsv`):
+
+```bash
+Rscript bin/train_pcm_model.R database/universal_model2.tsv model/pcm_svm.rds
 ```
 
-#### Option --in
-
-PCM takes as input a fasta file containing protein sequence. They must follow this next format:
-```
->ID1
-MNTFGQIHNNMPYLFLLAFIMNFYDQFNNSISGQEMCYEVESI
-FNNHQVDIIGAPAAAFKPLELQKGLGTKGAIVNYPILQVTGNI
->ID2
-MNTFGQIHNNMPYLFLLAFIMNFYDQFNNSISGQEMCYEVESI
-FNNHQVDIIGAPAAAFKPLELQKGLGTKGAIVNYPILQVTGNI
-```
-The ID is >name (without any space or point in the name).
-
-#### Option --family
-
-One or several ARD families can be investigated. User must indicate the selected family as follow: --family family1,family2. By default, PCM allows to screen the ARD families of clinical interest. All current possibilities are indicated here: aac2,aac3_1,aac3_2,aac6,ant,aph,arnm,blaa,blab1,blab3,blac,blad,dfra,erm,fos,ldt,mcr,qnr,sul,tetM,tetX,van
-
-#### Option --hfinder_evalue
-
-Set the E-value threshold for candidate selection. This threshold impacts the candidates selection. A high e-value will select more candidates for PCM.
-
-
-#### Option --modelling_quality
-
-Select the quality level of the modelisation. A high level of modelling quality will make PCM to spend more time to improve the protein model. By default, the mode fast is enough to predict an ARD.
-
-#### Option --model
-
-Select the number of model to calculate for modelling step. The homology modelling is a heuristic approach where the starting point is crucial. A high number of model corresponds to a high number of different start. By default, the number of model is set to 6 which is enough to screen the set of possibilities.
-
-#### Option --template
-
-Select the number of template to consider for modelling step. Setting this parameter higher makes the PCM more precise with a risk of overfitting. However some ARDs families do not have more than 3 ARD templates (notably MCR).
-
-#### Option --bootstrap
-
-Select the number of bootstrap to calculate for candidate classification. Setting this higher makes the classification more precise with an increase of calculation time.
-
-### Singularity
-
-The usage of singularity with Nextflow requires that the input data/result/work to be accessible in the virtual image. If you do not set your calculation in your home folder, you might need to explain to nextflow where it can mount this space, like here:
-```
-#nextflow config file
-singularity {
-            enabled = true
-            autoMounts = false
-            runOptions = '--bind  /mnt:/home'
-}
-# the directory /mnt that contains my data is mounted in the singularity
-# on its home directory
-
-# Do not run
-# You can then provide this configuration like this:
-nextflow pcm.nf  --in example/example_proteome.faa --out result -w work/ -with-singularity pcm_202002.img -c nextflow.config
-```
-More information about nextflow and singularity are available [here](https://www.nextflow.io/docs/latest/singularity.html).
-
-### Cluster configuration
-
-Nextflow uses a configuration file to deploy computation on cluster, an example of this file is available [here](nextflow_global.config).
-This file enables the usage of singularity on a slurm scheduler and need to be adjusted for each cluster configuration. Profiles are activated with the command (-profile singularity  -c nextflow_global.config).
-```
-# The profile singularity correspond to an execution on a cluster environment
-profiles{
-    singularity {
-        process.container = 'file:///pasteur/homes/aghozlan/pcm/img/pcm_202002.img'
-        singularity.enabled = true
-        singularity.autoMounts = false
-        singularity.runOptions = "-B /pasteur:/pasteur"
-        process.executor = 'slurm'
-        process.clusterOptions='--qos=fast'
-        process.queue = 'fast'
-    }
-}
-# Do not run
-# You can then provide this configuration like this:
-nextflow pcm.nf  --in example/example_proteome.faa --out result -w work/ -with-singularity pcm_202002.img -c nextflow_global.config -profile singularity
-```
-In the profile singularity, I indicate where is the container (with process.container). I mount data directory with singularity.runOptions (the path are here indicatives). I select the type of scheduler (with executor) and our cluster option: the qos and the partition for hubbioit.
-
-
+It uses five features: the reference minus negative differences of the
+Modeller scores (molpdf, DOPE, GA341) and of the TM-align alignment to the
+templates (RMSD, TM-score). The original PCM also used ProSA, ProQ, MyPMFs
+and MAMMOTH scores. A tool-by-tool ablation on the learning set
+(`bin/feature_ablation.R`: every subset of tools, 10 x 5-fold cross-validation
+with the SVM cost tuned inside each fold) showed that they do not improve the
+classification: AUC 0.961 with Modeller + TM-align only, 0.963 for the best
+subset and 0.958 with all the tools, differences not significant
+(`model/ablation_summary.tsv`). They were also the slowest and most fragile
+steps (the ProSA web service, 32-bit legacy binaries), so the pipeline no
+longer runs them. On the held-out validation half of the learning set the
+shipped model has an AUC of 0.959 [95% CI 0.936-0.982].
 
 ## Results
 
 ### PCM result
 
-The PCM result file contains all the score collected on the protein structures and their difference (delta annotated with d_). 
-Their is two type score in PCM:
-    - Statistical potentials that describe the quality of a given model
-    - Score of the structual alignment between the model and the reference or the negative reference
+`pcm_result.tsv` contains the scores collected on the modelled structures
+and their differences (columns prefixed `d_`). Two kinds of score are used:
+
+- statistical potentials that describe the quality of a model,
+- scores of the structural alignment between the model and the reference /
+  negative templates.
 
 #### Model quality
-
-
-The model quality is estimated by Modeller, Prosa and ProQ. Here is short description of the score provided by these softwares.
 
 Score | Software | Description
 ---|---|---
 molpdf | Modeller | Objective function optimized by Modeller
-dope_score | Modeller |  The DOPE score of a random protein conformation is estimated by a weighted sum of protein composition over the 20 standard amino acid residue types, where each weight corresponds to the expected change in the score by inserting a specific type of amino acid residue. The weights are estimated from a separate training set of 1,686,320 models generated by MODPIPE.
-normalized_dope | Modeller | The normalized DOPE score is derived from the statistics of raw DOPE scores.
-GA341_score | Modeller | The GA341 score [Melo et al., 2002,John & Šali, 2003] uses the percentage sequence identity between the template and the model as a parameter.
-zscore | Prosa | Estimates the compatibility of a sequence with a given fold based on the knowledge base of 3D-structure available [[Sippl 1993](https://onlinelibrary.wiley.com/doi/abs/10.1002/prot.340170404)].
-maxsub | ProQ | Prediction of the MaxSub score performed by a neural network based on atom  and  residue  contacts,  solvent  accessibility,  similarity between the model secondary structure and the secondary structure predicted by Psispred.MaxSub, on the otherhand, divides the structural comparison score by the length of the correct target structure. 
-lgscore | ProQ | Prediction of the Levitt-Gerstein (LG) score score performed by a neural network based on atom  and  residue  contacts,  solvent  accessibility,  similarity between the model secondary structure and the secondary structure predicted by Psispred.  LGscore uses  a  statistical  distribution  to  relate Sstr to the  probability  of finding a higher score by chance (P-value).
-mypmfs | mypmfs | Energy potential learned from the ARDs set of PCM [[Postic 2018](https://www.ncbi.nlm.nih.gov/pubmed/29857183)].
-
+dope_score | Modeller | DOPE score of the model
+normalized_dope | Modeller | Normalized DOPE score (reported, not used by the classifier)
+GA341_score | Modeller | GA341 all-atom knowledge-based score (Melo et al., 2002; John & Šali, 2003)
 
 #### Quality of the structural alignment
 
-Structural alignment softwares try to find  the  maximum  subset  of  similar  local  structures  thathave  their  corresponding  C-alpha close  in  cartesian  space. 
-We align the model with the reference ARD that are used as templates by Modeller.
+Structural alignment tools find the maximum subset of similar local
+structures whose corresponding C-alpha atoms are close in cartesian space.
+We align the model with the templates of its side (reference or negative).
 
 Score | Software | Description
 ---|---|---
-Z-score_mammoth | Mammoth | The probability of obtaining the given proportion of aligned residues (with respect to the shortest protein model) by chance based  on  extreme-value fitting of the scores.
-TM-score_mammoth | Mammoth | The Template Modeling score is variation of LG-Score, it reflects the distance between optimal aligned residues. See [[Zhang, Skolnick 2004](https://onlinelibrary.wiley.com/doi/full/10.1002/prot.20264)].
-RMSD_TMalign | TM-align | Root Mean Square Distance between corresponding residues. 
-TM-score_TMalign | TM-align | The Template Modeling score is variation of LG-Score, it reflects the distance between optimal aligned residues. See [[Zhang, Skolnick 2004](https://onlinelibrary.wiley.com/doi/full/10.1002/prot.20264)].
-
+RMSD_TMalign | TM-align | Root mean square distance between corresponding residues
+TM-score_TMalign | TM-align | Template Modeling score (Zhang & Skolnick, 2004)
 
 ### Prediction output
 
-The classification performed by PCM lies on the result of the SVM classification based on the different score mentionned ealier and on the TM-score which provides a clear estimatimation of the similarity of the model with a reference [[Zhang 2010](https://academic.oup.com/bioinformatics/article/26/7/889/213219)]). The problem solved by PCM is essentially linear. We use a logistic regression to classify the best models from Modeller.   
+The classification of each candidate is based on the score differences
+above and on the TM-scores, which provide a clear estimate of the similarity
+of the model with a reference (Zhang, 2010). The SVM predicts the probability
+that the candidate belongs to the reference class, and `prediction_output.tsv`
+reports for each candidate: the probabilities, the predicted class and an
+estimated quality of the prediction (`Very_likely_ref`, `Likely_ref`,
+`Fair_ref`, `Not_a_ref`, or `Unknown` when no negative model could be built).
 
-### All Outputs
+### All outputs
 
-PCM results are available as following:
+| File | Directory | Description |
+|---|---|---|
+| **pcm_result.tsv** | main | All scores obtained during modelling against reference and negative references, fed to the classifier |
+| **prediction_output.tsv** | main | Classification result per candidate: probabilities, class, predicted quality |
+| **result.html** | main | Self-contained report: model performance (ROC, variable importance) and the prediction table |
+| **\<fam\>_candidates.fasta** | candidates/ | Hits selected for one family (sequence + length criteria) |
+| **\<fam\>_candidates_hit_length.tsv** | candidates/ | Hits that meet the length criteria |
+| **\<fam\>_candidates_hit_properties.tsv** | candidates/ | Identity, similarity, coverage of each hit |
+| **candidates_by_ref.tsv** | modelling/ | Modeller scores of the best model of each candidate on the reference templates |
+| **candidates_by_tneg.tsv** | modelling/ | Modeller scores of the best model of each candidate on the negative templates |
+| **TMalign_by_ref.tsv** / **TMalign_by_tneg.tsv** | modelling/ | Structural alignment against the templates with TM-align |
+| **\<fam\>_\<protein\>_ref_best.pdb** / **\<fam\>_\<protein\>_tneg_best.pdb** | modelling/ | Best model per candidate, built on reference / negative templates |
 
-File | Directory | Description
----|---|---
-**pcm_result.tsv** | main directory | This table gives all the score obtained during modelisation with reference and negative reference modelling. This file is provided to our classifier to determine if the candidate is more a reference or a negative reference.
-**prediction_output.tsv** | main directory | This table is the result of the classification of each candidates. It provides the pvalue associated to the score to be a potential reference and the estimated quality of the prediction.
-**result.html** | main directory | This html shows the roc curve and weight associated to each score during the learning phase of machine learning. It uses an "universal model" (/usr/local/bin/database/universal_model.csv) that contains the score that we obtained for know ARD and know "not ARD". It presents the result obtained by a svm and the result for the candidate sequence.
-**_candidates.fasta** | candidates | This fasta file  gives the selected hit from blast/ssearch/hmmer and length criterion for one ARD family
-**_candidates_hit_length.tsv** | candidates | It indicates which hit meet the length criterion
-**_candidates_hit_properties** | candidates | It regroups all the information of blast/ssearch/hmmer and clustalo alignments for each candidates (Identity,Similarity, coverage)
-**candidates_by_ref.tsv** | modelling | This table gives the results obtained for candidates modelled with a reference template in the following order: molpdf,	dope_score, normalized_dope,	GA341_score,	zscore,	maxsub_ref,	lgscore
-**candidates_by_tneg.tsv** | modelling | This table gives the results obtained for candidates modelled with a negative reference template (same as ref models)
-**mammoth_by_ref.tsv** | modelling | This table gives of the structural alignment results with the reference templates using Mammoth (candidate ard_type, PDB_reference,	zscore_mammoth,	TM-score_mammoth)
-**mammoth_by_tneg.tsv** | modelling | This table gives the structural alignment results with the negative reference templates using Mammoth (same as mammoth by ref)
-**TMalign_by_ref.tsv** | modelling | This table gives of the structural alignment results with the reference templates using TMalign (candidate ard_type,	PDB_reference,	RMSD_TMalign,	TM-score_TMalign)
-**TMalign_by_tneg.tsv** | modelling | This table gives the structural alignment results with the negative reference templates using TMalign (same as TMalign by ref)
-**best_model_ref** | modelling/*_candidates/ | This directory provide the best model obtained for one given candidate using a reference template
-**best_model_tneg** | modelling/*_candidates/ | This directory provide the best model obtained for one given candidate using a negative reference template
-
-The other files correspond to intermediate results.
+The other files are intermediate results.
 
 ## Dependencies
 
-*  __Blastp__
-  Search of distant homologous for the candidate sequence.
-   _Altschul, S.F., Gish, W., Miller, W., Myers, E.W. & Lipman, D.J. "Basic local alignment search tool." J. Mol. Biol., 1990, 215:403-410._
-* __Clustal 0mega__
-Perform multiple alignment between candidate and reference protein sequence.
-	Sievers, F., & Higgins, D. G. (2014). Clustal Omega, accurate alignment of very large numbers of sequences. In _Multiple sequence alignment methods_ (pp. 105-116). Humana Press, Totowa, NJ.
-* __HMMER__
- Search of distant homologous for the candidate sequence.
-Johnson, L. S., Eddy, S. R., & Portugaly, E. (2010). Hidden Markov model speed heuristic and iterative HMM search procedure. _BMC bioinformatics_, _11_(1), 431.
-* __Modeller__
- Performs homology modelling of candidate sequence and reference protein structures.
- Fiser, A., & Do, R. K. G. (2000). Modeling of loops in protein structures. _Protein science_, _9_(9), 1753-1773.
-* __MyPMFs__
- Assess the model quality compared to other PDB with a resistance activity.
- Postic G., Hamelryck T., Chomilier J., Stratmann D. (2018). MyPMFs: a simple tool for creating statistical potentials to assess protein structural models. _Biochimie_, 151, 37-41.
-* __ProQ__
-Performs quality checking protein models.
-Wallner, B., & Elofsson, A. (2003). Can correct protein models be identified?. _Protein science_, _12_(5), 1073-1086.
-* __Prosa__
-Performs quality checking protein models.
-Wiederstein, M., & Sippl, M. J. (2007). ProSA-web: interactive web service for the recognition of errors in three-dimensional structures of proteins. _Nucleic acids research_, _35_(suppl_2), W407-W410.
-* __Psipred__
-Predicts the secondary structure of candidate sequence. This secondary secondary structure is used by modeller as a topology constraint.
-Jones, D. T. (1999). Protein secondary structure prediction based on position-specific scoring matrices1. _Journal of molecular biology_, _292_(2), 195-202.
-* __ssearch__
-Search of distant homologous for the candidate sequence.
-Pearson, W. R., & Lipman, D. J. (1988). Improved tools for biological sequence comparison. _Proceedings of the National Academy of Sciences_, _85_(8), 2444-2448.
-* __R packages__
-    * __mlr with e1071__
-Resolves the classification problem to use a Support Vector Machine (with a linear kernel).
-Bernd Bischl, Michel Lang, Lars Kotthoff, Julia Schiffner, Jakob Richter, Erich Studerus, Giuseppe Casalicchio, Zachary M. Jones; 17(170):1−5, 2016.
-    * __pROC__
-Draw a classification ROC curves
-Robin, X., Turck, N., Hainard, A., Tiberti, N., Lisacek, F., Sanchez, J. C., & Müller, M. (2011). pROC: an open-source package for R and S+ to analyze and compare ROC curves. _BMC bioinformatics_, _12_(1), 77.
-pander
-    * __corrplot__
-Draw a correlation plot.
-    * __ggplot2__
-Draw plots.
-    * __vgv/ggbiplot__
-Draw a biplot. Package website is [here](https://github.com/vqv/ggbiplot).
-    * __DT, pander, knitr and rmarkdown__
-Make a nice report.
-	
-	
+* **HMMER** — candidate search with the family HMMs (`hmmsearch`).
+  Eddy (2011) *PLoS Comput. Biol.* 7:e1002195.
+* **MMseqs2** — candidate search with the reference sequences, and identity /
+  coverage of the candidates with the references.
+  Steinegger & Söding (2017) *Nat. Biotechnol.* 35:1026-1028.
+* **BLAST** — used internally by the modelling step for template selection.
+  Altschul et al. (1990) *J. Mol. Biol.* 215:403-410.
+* **Clustal Omega** — multiple sequence alignment.
+  Sievers & Higgins (2014).
+* **Modeller** — homology modelling. Fiser & Do (2000) *Protein Sci* 9:1753-1773.
+* **PSIPRED** — secondary structure used as topology constraint. Jones (1999) *J. Mol. Biol.* 292:195-202.
+* **TM-align** — structural alignment. Zhang & Skolnick (2005) *Nucleic Acids Res.* 33:2302-2309.
+* **R packages** — e1071 (SVM), pROC, ggplot2, DT, knitr, rmarkdown.
+
+## Testing
+
+A small end-to-end run with stubbed commands (workflow logic only):
+
+```bash
+nextflow run pcm.nf -profile test -stub-run
+```
+
+Python unit tests (run inside the container, or with a local Python 3):
+
+```bash
+python -m pytest tests/python
+```
+
+Real runs (`.github/workflows/real-run.yml`, in the container): the test
+proteome, then proteins of the hs_10_4 gut catalogue whose PCM 1
+predictions are known (`tests/validation/hs_10_4`), 41 on pull requests and
+the whole sample of 119 on tags and on demand; the predictions are compared
+with those of PCM 1:
+
+```bash
+nextflow run pcm.nf -profile docker --in tests/validation/hs_10_4/proteins.faa --out val
+python tests/validation/compare_v1.py val/prediction_output.tsv tests/validation/hs_10_4/pcm_v1.tsv
+```
+
+Results of version 2.0.0 on the 119 proteins (Linux container, AMD EPYC):
+116 are predicted again in the same family, with the PCM 1 class for 99 of
+them (85 %) and for 71 of the 73 confident PCM 1 calls; the TM-scores
+reproduce those of PCM 1 (Pearson r 0.99). The disagreements are mostly
+borderline PCM 1 calls (details in `tests/validation/hs_10_4/README.md`).
+
+Runs are reproducible on the same CPU family only: an AMD and an Intel run
+of the same image differ slightly on every candidate (TM-scores within
+0.012 in median, up to 0.12) and give a different class for 3 of the 41
+proteins of the pull-request subset (34 and 37 agree with PCM 1).
+
 ## Citation
 
 Please cite the following publication if you use PCM:
-Ruppé E.¹, Ghozlane A.¹, Tap J.¹ et al. (2018) Prediction of the intestinal resistome by a novel 3D-based method. Nature Microbiology (Article available [here](https://www.nature.com/articles/s41564-018-0292-6)).
 
-## Acknowledgment
-
-We thank Vincent Guillemot for the help with SVM classification.
+Ruppé E., Ghozlane A., Tap J. et al. (2019) Prediction of the intestinal
+resistome by a three-dimensional structure-based method.
+_Nature Microbiology_ 4, 112-123.
+Article available [here](https://www.nature.com/articles/s41564-018-0292-6).
 
 ## Contact
 
-If you have any comments, questions or suggestions, or need help to use PCM, please contact the author [here](mailto:amine.ghozlane@pasteur.fr).
+Amine Ghozlane — amine.ghozlane@pasteur.fr
+
+Licensed under the [GPL v3](LICENSE).

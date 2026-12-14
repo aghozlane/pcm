@@ -1,0 +1,24 @@
+
+ **********************************************************************
+ * TM-align (Version 20240303): protein and RNA structure alignment   *
+ * References: Y Zhang, J Skolnick. Nucl Acids Res 33, 2302-9 (2005)  *
+ *             S Gong, C Zhang, Y Zhang. Bioinformatics, bz282 (2019) *
+ * Please email comments and suggestions to yangzhanglab@umich.edu    *
+ **********************************************************************
+
+Name of Structure_1: 1LQK.pdb (to be superimposed onto Structure_2)
+Name of Structure_2: 1NPB.pdb
+Length of Structure_1: 134 residues
+Length of Structure_2: 140 residues
+
+Aligned length= 134, RMSD=   1.08, Seq_ID=n_identical/n_aligned= 0.590
+TM-score= 0.95696 (normalized by length of Structure_1: L=134, d0=4.30)
+TM-score= 0.91735 (normalized by length of Structure_2: L=140, d0=4.40)
+(You should use TM-score normalized by length of the reference structure)
+
+(":" denotes residue pairs of d < 5.0 Angstrom, "." denotes other aligned residues)
+MLTGLNHLTLAVADLPASIAFYRDLLGFRLEARWDQGAYLELGSLWLCLSREPQYGGP---AADYTHYAFGIAAADFARFAAQLRAHGVREWKQNRSEGDSFYFLDPDGHRLEAHVGDLRSRLAACRQAPYAGMRFA---
+::::::::::::::::::::::::::::::::::::::::::::::::::::::::::   ::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::   
+MLQSLNHLTLAVSDLQKSVTFWHELLGLTLHARWNTGAYLTCGDLWVCLSYDEARQYVPPQESDYTHYAFTVAEEDFEPLSQRLEQAGVTIWKQNKSEGASFYFLDPDGHKLELHVGSLAARLAACREKPYAGMVFTSDE
+
+#Total CPU time is  0.01 seconds

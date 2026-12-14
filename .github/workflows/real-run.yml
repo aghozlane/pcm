@@ -1,0 +1,81 @@
+name: real run
+
+# Real (non-stub) runs in the container built from container/:
+#  - the test proteome (2 families, 3 candidates);
+#  - the hs_10_4 validation sample (tests/validation/hs_10_4), whose
+#    predictions are compared with those of PCM 1 on the same proteins.
+# Pull requests run the rank-1 subset (one candidate per family and PCM 1
+# class); tags and manual runs the whole sample by default.
+on:
+  pull_request:
+    paths:
+      - 'bin/**'
+      - 'pcm.nf'
+      - 'nextflow.config'
+      - 'model/**'
+      - 'container/**'
+      - 'tests/validation/**'
+      - '!tests/validation/**/*.md'
+      - '.github/workflows/real-run.yml'
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      max_rank:
+        description: 'candidates per family and PCM 1 class (1-3)'
+        default: '3'
+
+jobs:
+  real-run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      NXF_HOME: ${{ github.workspace }}/.nxf
+      MAX_RANK: ${{ github.event_name == 'pull_request' && '1' || inputs.max_rank || '3' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: database
+          key: pcm-database-${{ hashFiles('scripts/download_database.sh') }}
+      - name: Build the image
+        run: docker build -q --platform linux/amd64 --build-arg KEY_MODELLER -t pcm:dev container/
+        env:
+          KEY_MODELLER: ${{ secrets.KEY_MODELLER }}
+      - name: Install Nextflow
+        run: curl -s https://get.nextflow.io | bash
+      - name: Test proteome
+        run: |
+          ./nextflow run pcm.nf -profile test,docker -c config/local.config -w work_test
+          cut -f2-4,9,10 results_test/prediction_output.tsv
+          # qnr and fos references of the test proteome: Ref; fos of CP012952: tneg
+          awk -F'\t' 'NR > 1 { gsub(/"/, ""); print $3, $4, $9 }' results_test/prediction_output.tsv | sort > classes.txt
+          grep -qx 'AP012280_BAK89802 Candidate_qnr Ref' classes.txt
+          grep -qx 'CP012952_ALJ87080 Candidate_fos tneg' classes.txt
+      - name: hs_10_4 validation sample (rank <= ${{ env.MAX_RANK }})
+        run: |
+          v=tests/validation/hs_10_4
+          awk -F'\t' -v r=$MAX_RANK 'NR == FNR { if (FNR > 1 && $3 <= r) keep[$1] = 1; next }
+                                     /^>/ { k = (substr($1, 2) in keep) } k' $v/pcm_v1.tsv $v/proteins.faa > sample.faa
+          grep -c '>' sample.faa
+          ./nextflow run pcm.nf -profile docker -c config/local.config --in sample.faa \
+            --out results_hs_10_4 -w work_hs_10_4 --cpu 2 --cpu_candidates 2
+      - name: Compare with PCM 1
+        run: |
+          set -o pipefail
+          python3 tests/validation/compare_v1.py results_hs_10_4/prediction_output.tsv \
+            tests/validation/hs_10_4/pcm_v1.tsv --max-rank $MAX_RANK \
+            --min-predicted 0.9 --min-agreement 0.8 --min-confident-agreement 0.95 \
+            | tee -a $GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-run-results
+          path: |
+            results_test/*.tsv
+            results_hs_10_4/*.tsv
+            results_hs_10_4/result.html
+            results_hs_10_4/pipeline_info
+            .nextflow.log
+          if-no-files-found: ignore
+          include-hidden-files: true

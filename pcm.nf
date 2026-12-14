@@ -1,118 +1,93 @@
 #!/usr/bin/env nextflow
-
-workflow.onComplete = {
-    // any workflow property can be used here
-    println "Pipeline complete"
-    println "Command line: $workflow.commandLine"
-}
-
-
-workflow.onError = {
-    println "Oops .. something went wrong"
-}
-
-// General parameters
-params.candidates = ""
-params.evotarmd = "${baseDir}/bin/evotar.rmd"
-params.in = "${baseDir}/example/example_proteome.faa"
-params.out = "${baseDir}/example/res"
-params.modelling = "${params.out}/modelling"
-params.cpu = 2
-params.cpu_candidates = 4
-params.database = "${baseDir}/database/"
-//params.database = "/usr/local/bin/database/"
-params.universal_model = "${params.database}/universal_model2.tsv"
-//params.universal_model = "/usr/local/bin/database/universal_model.csv"
-params.cleaned_pdb = "${params.database}/cleaned_pdb/"
-//params.proq = "$HOME/soft/ProQv1.2/"
-params.proq = "/usr/local/bin/"
-//params.psipred = "$HOME/soft/psipred/"
-params.psipred = "/usr/local/bin/"
-//params.mypmfs = "${baseDir}/bin/"
-params.mypmfs = "/usr/local/bin/"
-params.modelling_quality = "fast"
-params.model = 6
-params.template = 3
-params.hfinder_evalue = 1E-5
-//params.tmalign_dir = "${baseDir}/soft/"
-params.tmalign_dir = "/usr/local/bin/"
-//params.mammoth_dir = "${baseDir}/soft/"
-params.mammoth_dir = "/usr/local/bin/"
-params.family = "aac2,aac3_1,aac3_2,aac6,ant,aph,arnm,blaa,blab1,blab3,blac,blad,dfra,erm,fos,ldt,mcr,qnr,sul,tetM,tetX,van"
-filter = params.family
-tab = filter.tokenize( ',' )
-params.trained_data = "${baseDir}/trained_data/"
-params.predout = "${params.out}/prediction_output.tsv"
-params.matrixout = "${params.out}/pcm_result.tsv"
-params.predhtmlout = "${params.out}/result.html"
-
-myDir = file(params.out)
-myDir.mkdirs()
-modDir = file(params.modelling)
-modDir.mkdirs()
-
-multifastaChannel = Channel
-                .fromPath("${params.in}")
-                .ifEmpty { exit 1, "Missing parameter: ${params.in}" }
-
-params.help=false
+/*
+ * PCM: Pairwise Comparative Modelling
+ * https://github.com/aghozlane/pcm
+ *
+ * Ruppé E., Ghozlane A., Tap J. et al. (2019) Prediction of the intestinal
+ * resistome by a three-dimensional structure-based method.
+ * Nature Microbiology 4, 112-123. doi:10.1038/s41564-018-0292-6
+ */
 
 def usage() {
-    println("pcm.nf --in <fasta_file> --out <output_dir> --cpus <nb_cpus> -w <temp_work_dir>")
-    println("--in Multifasta file containing protein sequence (default ${params.in}).")
-    println("--out Output directory (default ${params.out}). ")
-    println("--candidates Table providing a set of family and sequence to test by pcm (in the tsv format: family_name\\tsequence_name)")
-    println("--cpu Number of cpus for homology modeling processing (default ${params.cpu})")
-    println("--cpu_candidates Number of cpus for candidates search (default ${params.cpu_candidates})")
-    println("--family Select the family to consider (default aac2,aac3_1,aac3_2,aac6,ant,aph,arnm,blaa,blab1,blab3,blac,blad,dfra,erm,fos,ldt,mcr,qnr,sul,tetM,tetX,van, serpin)")
-    println("--hfinder_evalue E-value threshold to search candidates (default ${params.hfinder_evalue})")
-    println("--modelling_quality Level of quality of the homology modelling fast, normal or max (default ${params.modelling_quality})")
-    println("--model Number of model calculated (default ${params.model})")
-    println("--template Number of template for modelling (default ${params.template})")
+    log.info """
+    Usage:
+      nextflow run pcm.nf --in <proteins.faa> --out <output_dir> -profile <docker|singularity|apptainer>[,slurm]
+
+    Input / output
+      --in                    Multifasta of protein sequences, plain or gzipped (default ${params.in})
+      --out                   Output directory (default ${params.out})
+      --candidates            Optional TSV (family<TAB>sequence_name) of sequences to model directly,
+                              skipping the candidate search. Sequence names are the first word of
+                              the FASTA headers of --in.
+
+    Families
+      --family                Comma-separated families to investigate (default: the 22 ARD families)
+                              Available: ${availableFamilies()}
+      --hfinder_evalue        E-value threshold of the candidate search, hmmsearch with the family
+                              HMM + MMseqs2 with the reference sequences (default ${params.hfinder_evalue})
+
+    Modelling
+      --modelling_quality     fast, normal or high (default ${params.modelling_quality});
+                              Modeller quality level
+      --model                 Number of models computed (default ${params.model})
+      --template              Number of templates for modelling (default ${params.template})
+      --cpu                   CPUs per modelling task (default ${params.cpu})
+      --cpu_candidates        CPUs per candidate-search task (default ${params.cpu_candidates})
+      --ignore_failed_models  Drop a candidate whose modelling fails instead of stopping
+                              the run (default ${params.ignore_failed_models})
+
+    Data
+      --database              PCM database directory (default ${params.database}); downloaded
+                              from Zenodo (doi:10.5281/zenodo.25191834, 243 MB) at the first run
+                              when it holds no families.tsv
+      --model_rds             Trained SVM (default ${params.model_rds})
+    """.stripIndent()
 }
 
-if(params.help){
-    usage()
-    exit(1)
+// The PCM database (Zenodo, doi:10.5281/zenodo.25191834) is downloaded into
+// --database at the first run, when that directory has no families.tsv.
+def ensureDatabase(dir) {
+    def db = file(dir)
+    if (!file("${db}/families.tsv").exists()) {
+        log.info "PCM database not found in ${db}: downloading it from Zenodo (243 MB)"
+        def proc = ['bash', "${projectDir}/scripts/download_database.sh".toString(), db.toString()].execute()
+        proc.waitForProcessOutput(System.out, System.err)
+        if (proc.exitValue() != 0) {
+            error "PCM database download failed: run scripts/download_database.sh <dir> and pass --database <dir>"
+        }
+    }
+    return db
 }
 
-familyChannel = Channel
-                 .from(
-                    ["aac2", "142", "236", "${params.database}/aac2/aac2_ref.faa", "${params.database}/aac2/aac2.hmm"],
-                    ["aac3_1", "122", "203","${params.database}/aac3_1/aac3_1_ref.faa","${params.database}/aac3_1/aac3_1.hmm"],
-                    ["aac3_2", "205", "341","${params.database}/aac3_2/aac3_2_ref.faa","${params.database}/aac3_2/aac3_2.hmm"],
-                    ["aac6", "123", "205","${params.database}/aac6/aac6_ref.faa","${params.database}/aac6/aac6.hmm"],
-                    ["ant", "194", "323","${params.database}/ant/ant_ref.faa","${params.database}/ant/ant.hmm"],
-                    ["aph", "206", "344","${params.database}/aph/aph_ref.faa","${params.database}/aph/aph.hmm"],
-                    ["arnm", "190", "316","${params.database}/arnm/arnm_ref.faa","${params.database}/arnm/arnm.hmm"],
-                    ["blaa", "219", "365","${params.database}/blaa/blaa_ref.faa","${params.database}/blaa/blaa.hmm"],
-                    ["blab1", "191", "318","${params.database}/blab1/blab1_ref.faa","${params.database}/blab1/blab1.hmm"],
-                    ["blab3", "215", "359","${params.database}/blab3/blab3_ref.faa","${params.database}/blab3/blab3.hmm"],
-                    ["blac", "290", "483","${params.database}/blac/blac_ref.faa","${params.database}/blac/blac.hmm"],
-                    ["blad", "203", "338","${params.database}/blad/blad_ref.faa","${params.database}/blad/blad.hmm"],
-                    ["dfra", "114", "236","${params.database}/dfra/dfra_ref.faa","${params.database}/dfra/dfra.hmm"],
-                    ["erm", "203", "338","${params.database}/erm/erm_ref.faa","${params.database}/erm/erm.hmm"],
-                    ["fos", "105", "175","${params.database}/fos/fos_ref.faa","${params.database}/fos/fos.hmm"],
-                    ["ldt", "257", "429","${params.database}/ldt/ldt_ref.faa","${params.database}/ldt/ldt.hmm"],
-                    ["mcr", "172", "578","${params.database}/mcr/mcr_ref.faa","${params.database}/mcr/mcr.hmm"],
-                    ["qnr", "164", "274","${params.database}/qnr/qnr_ref.faa","${params.database}/qnr/qnr.hmm"],
-                    ["sul", "209", "349","${params.database}/sul/sul_ref.faa","${params.database}/sul/sul.hmm"],
-                    ["tetM", "475", "791","${params.database}/tetM/tetM_ref.faa","${params.database}/tetM/tetM.hmm"],
-                    ["tetX", "287", "478","${params.database}/tetX/tetX_ref.faa","${params.database}/tetX/tetX.hmm"],
-                    ["van", "260", "433","${params.database}/van/van_ref.faa","${params.database}/van/van.hmm"],
-                    ["serpin", "337", "563","${params.database}/serpin/serpin_ref.faa", "${params.database}/serpin/serpin_ref.hmm"],
-		    ["lytr", "75", "125","${params.database}/lytr/lytr_ref.faa", "${params.database}/lytr/lytr_ref.hmm"]
-                    )
-                 .filter{ it[0] in tab}
+def availableFamilies() {
+    def table = file("${params.database}/families.tsv")
+    return table.exists() ? familyTable(table).keySet().join(',') : 'see families.tsv in the database'
+}
 
-process convert_names {
-    publishDir "$myDir/", mode: 'copy'
+// families.tsv: family, lmin, lmax, description
+def familyTable(path) {
+    def table = [:]
+    file(path).readLines().drop(1).findAll { line -> line.trim() }.each { line ->
+        def f = line.split('\t')
+        table[f[0]] = [lmin: f[1], lmax: f[2]]
+    }
+    return table
+}
+
+/*
+ * Rename sequences to protein<N> (safe names for every tool) and keep the
+ * mapping (association.tsv, the only file published). Plain or gzipped fasta.
+ */
+process CONVERT_NAMES {
+    tag "${fasta.name}"
+    publishDir "${params.out}", mode: 'copy', pattern: 'association.tsv'
+
     input:
-    file(fasta) from multifastaChannel
+    path fasta
 
     output:
-    file("conv_name.fasta") into multifastaconvChannel
-    file("association.tsv") into assoconvChannel
+    path 'conv_name.fasta', emit: fasta
+    path 'association.tsv', emit: association
 
     script:
     """
@@ -120,325 +95,332 @@ process convert_names {
     """
 }
 
-if (params.candidates){
-    selectedChannel = Channel.fromPath("${params.candidates}")
-                     .ifEmpty { exit 1, "Cannot find candidate list file: ${params.candidates}" }
-                     .splitCsv(sep: "\t")
-                     .groupTuple()
-                     .map{it -> [it[0], it[1]] }
-    // index
-    process extract_candidates {
-        tag "${fam[0]}"
-        
-        input:
-        each fam from selectedChannel
-        file(fasta) from multifastaconvChannel
+/*
+ * --candidates mode: fetch the listed sequences. The user gives original
+ * names, mapped to the converted ones through association.tsv.
+ */
+process EXTRACT_CANDIDATES {
+    input:
+    tuple val(fam), path(names), path(fasta), path(association)
 
-        output:
-        set val("${fam[0]}"),  file("splitted/*.fasta") into fastaChannel mode flatten
+    output:
+    tuple val(fam), path('splitted/*.fasta'), optional: true
 
-        script:
-        //File newFile = new File("${workflow.workDir}/${fam[0]}.txt")
-        //newFile.withWriter{ out -> fam[1].each {out.println it} }
-        """
-        #grab_catalogue_sequence.py -i ${workflow.workDir}/${fam[0]}.txt -d ${fasta} -o ${fam[0]}.fasta
-        grab_catalogue_sequence.py -l "${fam[1]}" -d ${fasta} -o ${fam[0]}.fasta
-        extract_sequence.py ${fam[0]}.fasta splitted/
-        """
-    }
-}
-else{
-    // index
-    process index_query {
-        tag "${fasta.baseName}"
-        
-        if(params.modelling_quality == "fast"){
-            cpus params.cpu_candidates
-        }
-        
-        input:
-        file(fasta) from multifastaconvChannel
+    script:
+    """
+    # association.tsv: "Code"<TAB>"Name" (Name = full FASTA header)
+    awk -F'\\t' 'NR==FNR { want[\$1]=1; next }
+                 FNR>1  { code=\$1; name=\$2; gsub(/"/, "", code); gsub(/"/, "", name);
+                          split(name, w, /[ \\t]/); if ((w[1] in want) || (name in want)) print code }' \\
+        ${names} ${association} > ${fam}_ids.txt
+    if [ ! -s ${fam}_ids.txt ]; then
+        echo "WARNING: none of the --candidates sequences of ${fam} were found in ${params.in}" >&2
+        exit 0
+    fi
+    grab_catalogue_sequence.py -i ${fam}_ids.txt -d ${fasta} -o ${fam}.fasta
+    extract_sequence.py ${fam}.fasta splitted/
+    """
 
-        output:
-        set file(fasta), file("*") into multifastaindexedChannel
-
-        shell:
-        """
-        if [ "!{params.modelling_quality}"  ==  "fast" ]
-        then
-            mmseqs createdb !{fasta} targetDB
-            mmseqs createindex  targetDB tmp --threads !{params.cpu_candidates}
-            rm -rf tmp
-        else
-            makeblastdb -in !{fasta} -dbtype prot
-        fi
-        """
-    }
-
-
-    process search_distant_homologuous {
-        tag "${fam[0]}"
-        publishDir "$myDir/candidates/", mode: 'copy'
-        cpus params.cpu_candidates
-
-        input:
-        set file(fasta), file(index) from multifastaindexedChannel
-        each fam from familyChannel
-
-        output:
-        set val("${fam[0]}"), file("*_candidates/*.fasta") optional true into candidatesChannel
-        file("*_candidates/*.tsv") optional true into summaryChannel
-
-        shell:
-        """
-        mkdir !{fam[0]}_candidates/ tmp
-        if [ "!{params.modelling_quality}"  ==  "fast" ]
-        then
-            hfinder.py -q !{fam[3]} -d !{fasta} -db targetDB  -tmp tmp -s mmseqs -e !{params.hfinder_evalue} -lmin !{fam[1]} -lmax !{fam[2]} -b extract fastcheck -r !{fam[0]}_candidates/ -n 1 -t !{params.cpu_candidates}
-        else
-            hfinder.py -q !{fam[3]} -qm !{fam[4]} -d ${fasta} -s blastp hmmsearch ssearch -e !{params.hfinder_evalue} -lmin !{fam[1]} -lmax !{fam[2]} -b extract cumulative check -r !{fam[0]}_candidates/ -n 1 -t !{params.cpu_candidates}
-        fi
-        if [ -f "!{fam[0]}_candidates/all_protein_homology.fasta" ]
-        then
-            mv !{fam[0]}_candidates/all_protein_homology.fasta !{fam[0]}_candidates/!{fam[0]}_candidates.fasta
-            mv !{fam[0]}_candidates/all_hit_length.tsv !{fam[0]}_candidates/!{fam[0]}_candidates_hit_length.tsv
-            mv !{fam[0]}_candidates/all_hit_properties.tsv !{fam[0]}_candidates/!{fam[0]}_candidates_hit_properties.tsv
-        fi
-        """
-    }
-
-    process fastaExtract {
-        tag "${fasta}"
-
-        input:
-        set fam, file(fasta) from candidatesChannel
-
-        output:
-        set fam, file("splitted/*.fasta") into fastaChannel mode flatten
-
-        shell:
-        """
-        extract_sequence.py !{fasta} splitted/
-        """
-    }
+    stub:
+    """
+    mkdir -p splitted
+    head -2 ${fasta} > splitted/protein1.fasta
+    """
 }
 
-process homology_modelling {
+/*
+ * MMseqs2 part of the candidate search: one sensitive search of the
+ * reference sequences of all the requested families against the proteins
+ * (one pass over the proteins, no index on disk), hits split per family.
+ */
+process SEARCH_REFERENCES {
+    tag "${refs.size()} families"
+    cpus params.cpu_candidates
+
+    input:
+    path fasta
+    path refs, arity: '1..*'
+
+    output:
+    path 'hits/*_mmseqs.tsv'
+
+    script:
+    """
+    search_references.py -d ${fasta} -r ${refs} -e ${params.hfinder_evalue} \\
+        -o hits -t ${task.cpus} -tmp tmp
+    rm -rf tmp
+    """
+
+    stub:
+    """
+    mkdir hits
+    for f in ${refs}; do touch hits/\$(basename \$f _ref.faa)_mmseqs.tsv; done
+    """
+}
+
+/*
+ * Candidate search of one family: union of hmmsearch with the family HMM and
+ * of the MMseqs2 hits of its reference sequences (SEARCH_REFERENCES),
+ * filtered on length; identity / similarity / coverage of each candidate
+ * with its closest reference.
+ */
+process SEARCH_CANDIDATES {
+    tag "${fam}"
+    publishDir "${params.out}/candidates", mode: 'copy'
+    cpus params.cpu_candidates
+
+    input:
+    tuple path(fasta), val(fam), val(lmin), val(lmax), path(ref_faa), path(hmm), path(hits)
+
+    output:
+    tuple val(fam), path("${fam}_candidates/${fam}_candidates.fasta"), optional: true, emit: candidates
+    path "${fam}_candidates/*_hit_*.tsv", optional: true, emit: summary
+
+    script:
+    """
+    mkdir -p ${fam}_candidates tmp
+    hfinder.py -q ${ref_faa} -m ${hmm} -d ${fasta} -hits ${hits} -tmp tmp -e ${params.hfinder_evalue} \\
+        -lmin ${lmin} -lmax ${lmax} -o ${fam}_candidates/${fam}_candidates -t ${task.cpus}
+    """
+
+    stub:
+    """
+    mkdir -p ${fam}_candidates
+    head -2 ${fasta} > ${fam}_candidates/${fam}_candidates.fasta
+    """
+}
+
+process SPLIT_FASTA {
+    input:
+    tuple val(fam), path(fasta)
+
+    output:
+    tuple val(fam), path('splitted/*.fasta')
+
+    script:
+    """
+    extract_sequence.py ${fasta} splitted/
+    """
+}
+
+/*
+ * Homology modelling of one candidate with the reference (ref) and the
+ * negative (tneg) template sets. Keeps the best model of each side and its
+ * Modeller scores (molpdf, DOPE, normalized DOPE, GA341).
+ */
+process HOMOLOGY_MODELLING {
     tag "${fasta.baseName}:${fam}"
-    publishDir "$myDir/modelling/${fam}_candidates/", mode: 'copy'
-    cpus params.cpu
     label 'modelling'
-    errorStrategy 'finish'
-
-    input:
-    set fam, file(fasta) from fastaChannel
-
-    output:
-    set fam, file(fasta), file("ref/*/*.horiz"), file("best_model_ref/*.pdb"), file("ref/*/result_proq_*"), file("ref/*/result_mypmfs_*"), file("ref/*/modeller_summary_*.csv"), file("tneg/*/*.horiz"), file("best_model_tneg/*.pdb"), file("tneg/*/result_proq_*"), file("tneg/*/result_mypmfs_*"), file("tneg/*/modeller_summary_*.csv") optional true into modelChannel
-    file("*/*/*.svg") optional true into imgChannel
-    file("*/*/*.pdb") optional true into allPDBChannel
-
-
-    shell:
-    """
-    #runpsipred !{fasta} !{params.cpu}
-    mkdir -p ref/!{fasta.baseName}/ best_model_ref/ tneg/!{fasta.baseName}/ best_model_tneg/
-    # ref -d \$(pwd)/!{fasta.baseName}.horiz
-    modeller_script_singularity.py -l model check -s proq_standalone mypmfs -f !{fasta} -r ref/!{fasta.baseName}/ -pd !{params.database}/!{fam}/!{fam}_ref_pdb.faa -pr !{params.cleaned_pdb} -k !{params.proq} !{params.mypmfs} -j !{params.psipred}/ -q !{params.modelling_quality} -n !{params.model}  -nb !{params.template} -t !{params.cpu}  -pi blastp -smypmfs !{params.trained_data}
-    # tneg
-    modeller_script_singularity.py -l model check -s proq_standalone mypmfs -f !{fasta} -r tneg/!{fasta.baseName}/ -pd !{params.database}/!{fam}/!{fam}_tneg_pdb.faa -pr !{params.cleaned_pdb} -k !{params.proq} !{params.mypmfs} -j !{params.psipred}/ -q !{params.modelling_quality} -n !{params.model}  -nb !{params.template} -t !{params.cpu}  -pi blastp -smypmfs !{params.trained_data}
-    # Get the best model for ref
-    summary_ref=\$(ls -1 ref/!{fasta.baseName}//modeller_summary_*.csv  2>/dev/null |head -1)
-    # Check ref file
-    if [ -f "\$summary_ref" ]
-    then
-        cp ref/!{fasta.baseName}//\$(sed -n 2p \$summary_ref |cut -f 1) best_model_ref/
-    else
-        echo "\$summary_ref file is missing"
-    fi
-    # Get the best model for tneg
-    summary_tneg=\$(ls -1 tneg/!{fasta.baseName}//modeller_summary_*.csv  2>/dev/null |head -1)
-    # Check tneg file
-    if [ -f "\$summary_tneg" ]
-    then
-        cp tneg/!{fasta.baseName}//\$(sed -n 2p \$summary_tneg |cut -f 1) best_model_tneg/
-    else
-        echo "No negative simulation were obtained, we create empty files for nextflow"
-        touch tneg/!{fasta.baseName}/empty_neg.horiz best_model_tneg/empty_neg.pdb tneg/!{fasta.baseName}/result_mypmfs_empty_neg.csv tneg/!{fasta.baseName}/modeller_summary_empty_neg.csv
-    fi
-    """
-}
-
-process prosa_check {
-     tag "${fasta.baseName}:${fam}"
-     publishDir "$myDir/modelling/${fam}_candidates/", mode: 'copyNoFollow', pattern: "*/*/result_prosa_*"
-     label 'modelling'
-     errorStrategy 'retry'
-     maxRetries 10
-
-     input:
-     set val(fam), file(fasta), horiz_ref, best_pdb_ref, proq_ref, mypmfs_ref, summary_ref, horiz_tneg, best_pdb_tneg, proq_tneg, mypmfs_tneg, summary_tneg from modelChannel
-
-     output:
-     set val(fam), file(fasta), best_pdb_ref, proq_ref, mypmfs_ref, file("ref/*/result_prosa_*"), summary_ref, best_pdb_tneg, proq_tneg, mypmfs_tneg, file("tneg/*/result_prosa_*"), summary_tneg into extractChannel
-     set val(fam), file(fasta), best_pdb_ref, best_pdb_tneg into structuralAlignmentChannel
-
-     shell:
-     """
-     mkdir -p ref/!{fasta.baseName}/ tneg/!{fasta.baseName}/
-     modeller_script_singularity.py -s prosa -l check -sm !{summary_ref} -d !{horiz_ref}
-     if [ !{horiz_tneg} != "empty_neg.horiz" ]
-     then
-        modeller_script_singularity.py -s prosa -l check -sm !{summary_tneg} -d !{horiz_tneg}
-     else
-        touch tneg/!{fasta.baseName}/result_prosa_empty_neg.csv
-     fi
-     cp \$(dirname !{summary_ref})/result_prosa_* ref/!{fasta.baseName}/
-     cp \$(dirname !{summary_tneg})/result_prosa_* tneg/!{fasta.baseName}/
-     """
-}
-
-process extract_result {
-     tag "${fasta.baseName}:${fam}"
-
-     input:
-     set val(fam), file(fasta), best_pdb_ref, proq_ref, mypmfs_ref, prosa_ref, summary_ref, best_pdb_tneg, proq_tneg, mypmfs_tneg, prosa_tneg, summary_tneg from extractChannel
-
-     output:
-     file("res_ref_summary.tsv") into refSummaryChannel
-     file("res_tneg_summary.tsv") into tnegSummaryChannel
-
-     shell:
-     """
-     # Reference
-     best_model_ref=\$(tail -n +2 !{summary_ref} |head -1 |cut -s -f1|sed -e  "s/\\r//g"|sed "s/.pdb//g")
-     dope_ref=\$(tail -n +2 !{summary_ref} |head -1 |cut -s -f3|sed -e  's/\\r//g')
-     molpdf_ref=\$(tail -n +2 !{summary_ref} |head -1 |cut -s -f2|sed -e  's/\\r//g')
-     normalized_dope_ref=\$(tail -n +2 !{summary_ref} |head -1 |cut -s -f4|sed -e  's/\\r//g')
-     GA341_score_ref=\$(tail -n +2 !{summary_ref} |head -1 |cut -s -f5|sed -e  's/\\r//g')
-     zscore_ref=\$(tail -n +2 !{prosa_ref} |head -1 |awk '{print \$2}'|sed -e  's/\\r//g'  )
-     maxsub_ref=\$(tail -n +2 !{proq_ref} |head -1 |awk '{print \$2}'| sed -e  's/\\r//g' )
-     lgscore_ref=\$(tail -n +2 !{proq_ref} |head -1 |awk '{print \$3}'| sed -e  's/\\r//g')
-     pseudo_energy_ref=\$(tail -n +2 !{mypmfs_ref} |head -1 |awk '{print \$2}'| sed -e  's/\\r//g')
-     echo -e "\$best_model_ref\t!{fam}\t\$molpdf_ref\t\$dope_ref\t\$normalized_dope_ref\t\$GA341_score_ref\t\$zscore_ref\t\$maxsub_ref\t\$lgscore_ref\t\$pseudo_energy_ref" > res_ref_summary.tsv
-     # Negative
-     if [ !{summary_tneg} != "tneg/!{fasta.baseName}/modeller_summary_empty_neg.csv" ]
-     then
-     best_model_tneg=\$(tail -n +2 !{summary_tneg} |head -1 |cut -s -f1|sed -e  "s/\\r//g"|sed "s/.pdb//g")
-     dope_tneg=\$(tail -n +2 !{summary_tneg} |head -1 |cut -s -f3|sed -e  's/\\r//g')
-     molpdf_tneg=\$(tail -n +2 !{summary_tneg} |head -1 |cut -s -f2|sed -e  's/\\r//g')
-     normalized_dope_tneg=\$(tail -n +2 !{summary_tneg} |head -1 |cut -s -f4|sed -e  's/\\r//g')
-     GA341_score_tneg=\$(tail -n +2 !{summary_tneg} |head -1 |cut -s -f5|sed -e  's/\\r//g')
-     zscore_tneg=\$(tail -n +2 !{prosa_tneg} |head -1 |awk '{print \$2}'|sed -e  's/\\r//g'  )
-     maxsub_tneg=\$(tail -n +2 !{proq_tneg} |head -1 |awk '{print \$2}'| sed -e  's/\\r//g' )
-     lgscore_tneg=\$(tail -n +2 !{proq_tneg} |head -1 |awk '{print \$3}'| sed -e  's/\\r//g')
-     pseudo_energy_tneg=\$(tail -n +2 !{mypmfs_tneg} |head -1 |awk '{print \$2}'| sed -e  's/\\r//g')
-     echo -e "\$best_model_tneg\t!{fam}\t\$molpdf_tneg\t\$dope_tneg\t\$normalized_dope_tneg\t\$GA341_score_tneg\t\$zscore_tneg\t\$maxsub_tneg\t\$lgscore_tneg\t\$pseudo_energy_tneg" > res_tneg_summary.tsv
-     else
-     echo -e "\$best_model_tneg\t!{fam}\t0.0\t0.0\t0.0\t0.0\t0.0\t0.0\t0.0\t0.0" > res_tneg_summary.tsv
-     fi
-     """
-}
-
-// run compute_structural_alignment.sh
-process structural_alignment {
-    tag "${fasta.baseName}:${fam}"
-    publishDir "$myDir/modelling/${fam}_candidates/", mode: 'copyNoFollow', pattern: '*/struct_matrix_*.tsv'
+    publishDir "${params.out}/modelling", mode: 'copy'
     cpus params.cpu
-    errorStrategy 'retry'
-    maxRetries 10
+    errorStrategy { task.exitStatus in [137, 140, 143] && task.attempt <= 2 ? 'retry' : (params.ignore_failed_models ? 'ignore' : 'terminate') }
 
     input:
-    set val(fam), file(fasta), best_pdb_ref, best_pdb_tneg from structuralAlignmentChannel
+    tuple val(fam), path(fasta)
+    path db
 
     output:
-    //file("*/struct_matrix_*.tsv") into structAliChannel
-    file("*_candidates_ref_vs_ref/struct_matrix_mammoth.tsv") into refMammothChannel
-    file("*_candidates_ref_vs_ref/struct_matrix_TMalign.tsv") into refTMalignChannel
-    file("*_candidates_tneg_vs_tneg/struct_matrix_mammoth.tsv") into tnegMammothChannel
-    file("*_candidates_tneg_vs_tneg/struct_matrix_TMalign.tsv") into tnegTMalignChannel
+    tuple val(fam), path(fasta), path("*_ref_best.pdb"), path("*_ref_summary.csv"),
+          path("*_tneg_best.pdb"), path("*_tneg_summary.csv"), optional: true, emit: models
+    path "*_ref_quality.tsv", optional: true, emit: quality_ref
+    path "*_tneg_quality.tsv", optional: true, emit: quality_tneg
 
-    shell:
+    script:
+    def qname = fam + '_' + fasta.baseName
+    def common = "-f ${fasta} -pr ${db}/cleaned_pdb/ " +
+                 "-q ${params.modelling_quality} -n ${params.model} -nb ${params.template} -t ${task.cpus}"
     """
-    mkdir !{fam}_candidates_ref_vs_ref/ !{fam}_candidates_tneg_vs_tneg/
-    PDBRMSD.py -l !{fam} -q !{best_pdb_ref} -t ${params.database}/!{fam}/ref_pdb/ -s TMalign mammoth  -p !{params.tmalign_dir} !{params.mammoth_dir}  -r !{fam}_candidates_ref_vs_ref/ -b 1 -n !{params.cpu}
-    PDBRMSD.py -l !{fam} -q !{best_pdb_tneg} -t ${params.database}/!{fam}/tneg_pdb/ -s TMalign mammoth  -p !{params.tmalign_dir} !{params.mammoth_dir}  -r !{fam}_candidates_tneg_vs_tneg/ -b 1 -n !{params.cpu}
+    mkdir -p ref/${qname} tneg/${qname}
+    modeller_script.py ${common} -psi -r ref/${qname}/ -pd ${db}/${fam}/${fam}_ref_pdb.faa
+    # same PSIPRED restraints for the tneg side: computed once
+    horiz=\$(ls ref/${qname}/*_psipred.horiz 2>/dev/null | head -1)
+    modeller_script.py ${common} \${horiz:+-d \$horiz} -r tneg/${qname}/ -pd ${db}/${fam}/${fam}_tneg_pdb.faa
+
+    collect_side() {
+        # side is the first argument, dir the second
+        local side=\$1 dir=\$2
+        local summary model
+        summary=\$dir/modeller_summary.csv
+        model=""
+        [ -f "\$summary" ] && model=\$(sed -n 2p "\$summary" | cut -f1 | tr -d '\\r')
+        if [ -n "\$model" ] && [ -f \$dir/\$model ]; then
+            cp \$dir/\$model ${qname}_\${side}_best.pdb
+            cp \$summary ${qname}_\${side}_summary.csv
+            # model id without .pdb, family, molpdf, DOPE, normalized DOPE, GA341
+            sed -n 2p \$summary | tr -d '\\r' | awk -F'\\t' -v OFS='\\t' -v fam=${fam} \\
+                '{ sub(/[.]pdb\$/, "", \$1); print \$1, fam, \$2, \$3, \$4, \$5 }' > ${qname}_\${side}_quality.tsv
+        else
+            echo "No model obtained with the \$side templates for ${fasta.baseName}" >&2
+            if [ \$side = ref ]; then
+                echo "candidate ${qname} is dropped" >&2
+                exit 1
+            fi
+            # no model on the negative templates: the prediction will be 'Unknown'
+            : > ${qname}_\${side}_best.pdb
+            : > ${qname}_\${side}_quality.tsv
+            printf 'model\\tmolpdf\\tdope\\tndope\\tga341\\n' > ${qname}_\${side}_summary.csv
+        fi
+    }
+    collect_side ref ref/${qname}
+    collect_side tneg tneg/${qname}
+    """
+
+    stub:
+    def qname = fam + '_' + fasta.baseName
+    """
+    for side in ref tneg; do
+        touch ${qname}_\${side}_best.pdb
+        printf 'model\\tmolpdf\\tdope\\tndope\\tga341\\n${fasta.baseName}.B99990001.pdb\\t1000\\t-20000\\t-0.5\\t1\\n' > ${qname}_\${side}_summary.csv
+        printf '${fasta.baseName}.B99990001\\t${fam}\\t1000\\t-20000\\t-0.5\\t1\\n' > ${qname}_\${side}_quality.tsv
+    done
     """
 }
 
-
-modelling_by_ref = refSummaryChannel.collectFile(name: 'candidates_by_ref.tsv')
-modelling_by_ref.into { modelling_by_ref_tosave; modelling_by_ref_toprocess}
-modelling_by_ref_tosave.subscribe { it.copyTo(modDir) }
-
-modelling_by_tneg = tnegSummaryChannel.collectFile(name: 'candidates_by_tneg.tsv')
-modelling_by_tneg.into { modelling_by_tneg_tosave; modelling_by_tneg_toprocess}
-modelling_by_tneg_tosave.subscribe { it.copyTo(modDir) }
-
-mammoth_by_ref = refMammothChannel.collectFile(name: 'mammoth_by_ref.tsv')
-mammoth_by_ref.into { mammoth_by_ref_tosave; mammoth_by_ref_toprocess}
-mammoth_by_ref_tosave.subscribe { it.copyTo(modDir) }
-
-tmalign_by_ref = refTMalignChannel.collectFile(name: 'TMalign_by_ref.tsv')
-tmalign_by_ref.into { tmalign_by_ref_tosave; tmalign_by_ref_toprocess}
-tmalign_by_ref_tosave.subscribe { it.copyTo(modDir) }
-
-mammoth_by_tneg = tnegMammothChannel.collectFile(name: 'mammoth_by_tneg.tsv')
-mammoth_by_tneg.into { mammoth_by_tneg_tosave; mammoth_by_tneg_toprocess}
-mammoth_by_tneg_tosave.subscribe { it.copyTo(modDir) }
-
-tmalign_by_tneg = tnegTMalignChannel.collectFile(name: 'TMalign_by_tneg.tsv')
-tmalign_by_tneg.into { tmalign_by_tneg_tosave; tmalign_by_tneg_toprocess}
-tmalign_by_tneg_tosave.subscribe { it.copyTo(modDir) }
-
-process build_matrix {
+/*
+ * TM-align of the best models against the templates of their side.
+ */
+process STRUCTURAL_ALIGNMENT {
+    tag "${fasta.baseName}:${fam}"
+    publishDir "${params.out}/modelling", mode: 'copy', pattern: '*/struct_matrix_*.tsv'
+    cpus params.cpu
+    errorStrategy { task.exitStatus in [137, 140, 143] && task.attempt <= 2 ? 'retry' : 'terminate' }
 
     input:
-    file(mamref) from mammoth_by_ref_toprocess
-    file(mamtneg) from mammoth_by_tneg_toprocess
-    file(tmref) from tmalign_by_ref_toprocess
-    file(tmtneg) from tmalign_by_tneg_toprocess
-    file(modref) from modelling_by_ref_toprocess
-    file(modtneg) from modelling_by_tneg_toprocess
-    file(association) from assoconvChannel
+    tuple val(fam), path(fasta), path(best_pdb_ref), path(summary_ref),
+          path(best_pdb_tneg), path(summary_tneg)
+    path db
 
     output:
-    file("pcm_result.tsv") into matrixChannel
-    file("pcm_result.tsv") into matrixoutChannel
+    path "${fam}_candidates_ref_vs_ref/struct_matrix_TMalign.tsv", emit: ref_tmalign
+    path "${fam}_candidates_tneg_vs_tneg/struct_matrix_TMalign.tsv", emit: tneg_tmalign
 
-    shell:
+    script:
     """
-    compute_matrix.py  -sr !{modref} -sn !{modtneg} -ar !{mamref} !{tmref} -an !{mamtneg} !{tmtneg} -n !{association} -o pcm_result.tsv
+    struct_side() {
+        # best pdb, summary, out dir, template dir
+        local best=\$1 summary=\$2 dir=\$3 tdir=\$4
+        local model=\$(tail -n +2 \$summary | head -1 | cut -f1 | tr -d '\\r')
+        mkdir -p \$dir
+        if [ -z "\$model" ] || [ ! -s \$best ]; then
+            : > \$dir/struct_matrix_TMalign.tsv
+            return
+        fi
+        cp \$best \$dir/\$model
+        PDBRMSD.py -l ${fam} -q \$dir/\$model -t \$tdir -o \$dir/struct_matrix_TMalign.tsv -n ${task.cpus}
+    }
+    struct_side ${best_pdb_ref} ${summary_ref} ${fam}_candidates_ref_vs_ref ${db}/${fam}/ref_pdb/
+    struct_side ${best_pdb_tneg} ${summary_tneg} ${fam}_candidates_tneg_vs_tneg ${db}/${fam}/tneg_pdb/
+    """
+
+    stub:
+    """
+    name=\$(basename ${fasta} .fasta)
+    mkdir -p ${fam}_candidates_ref_vs_ref ${fam}_candidates_tneg_vs_tneg
+    printf '%s.B99990001\\t${fam}\\ttemplate\\t1.5\\t0.85\\n' "\$name" > ${fam}_candidates_ref_vs_ref/struct_matrix_TMalign.tsv
+    printf '%s.B99990001\\t${fam}\\ttemplate\\t2.6\\t0.55\\n' "\$name" > ${fam}_candidates_tneg_vs_tneg/struct_matrix_TMalign.tsv
     """
 }
 
-process lineartest {
-    cache false
+process BUILD_MATRIX {
+    publishDir "${params.out}", mode: 'copy'
 
     input:
-    file(matrix) from matrixChannel
+    path tmref
+    path tmtneg
+    path modref
+    path modtneg
+    path association
 
     output:
-    file("result.html") into predhtmloutChannel
-    file("prediction_output.tsv") into predoutChannel
+    path 'pcm_result.tsv'
 
-    shell:
+    script:
     """
-#!/usr/bin/env Rscript
-library(rmarkdown)
-#x <- read.csv2("!{params.universal_model}")[,c(3:4,6:13)]
-x <- read.csv2("!{params.universal_model}", sep="\\t", dec = ".")[,c(3:4,6:14)]
-y <- read.csv2("!{params.universal_model}", sep="\\t", dec = ".")[,2]
-pcm <- read.delim("!{matrix}")
-predout <- paste0(getwd(), "/prediction_output.tsv")
-rmarkdown::render("!{params.evotarmd}",  output_file ="result.html", output_dir=getwd(), params=list(x,y, pcm, predout), 
-                  output_format="html_document")
+    compute_matrix.py -sr ${modref} -sn ${modtneg} -ar ${tmref} -an ${tmtneg} \\
+        -n ${association} -o pcm_result.tsv
     """
 }
 
-predhtmloutChannel.subscribe { it.copyTo("${params.predhtmlout}") }
-predoutChannel.subscribe { it.copyTo("${params.predout}") }
-matrixoutChannel.subscribe { it.copyTo("${params.matrixout}") }
+/*
+ * SVM classification of the candidates with the pre-trained model.
+ */
+process PREDICT {
+    publishDir "${params.out}", mode: 'copy'
 
-println "Project : $workflow.projectDir"
-println "Cmd line: $workflow.commandLine"
+    input:
+    path matrix
+    path report
+    path model
+
+    output:
+    path 'result.html'
+    path 'prediction_output.tsv'
+
+    script:
+    """
+    cp -L ${report} report.Rmd
+    Rscript -e 'rmarkdown::render("report.Rmd", output_file = "result.html", output_dir = getwd(),
+                                  params = list(model = "${model}", pcm = "${matrix}",
+                                                predout = "prediction_output.tsv"))'
+    """
+
+    stub:
+    """
+    touch result.html
+    printf 'Sequence\\tName\\tType\\tPrediction\\n' > prediction_output.tsv
+    """
+}
+
+workflow {
+    if (params.help) {
+        usage()
+        exit(0)
+    }
+
+    def db = ensureDatabase(params.database)
+    def table = familyTable("${db}/families.tsv")
+    def wanted = params.family.toString().tokenize(',')*.trim()
+    def unknown = wanted.findAll { f -> !table.containsKey(f) }
+    if (unknown) {
+        error "Unknown family: ${unknown.join(', ')}. Available: ${table.keySet().join(', ')}"
+    }
+    def model_rds = file(params.model_rds, checkIfExists: true)
+    def report = file(params.report_rmd, checkIfExists: true)
+
+    CONVERT_NAMES(channel.fromPath(params.in, checkIfExists: true))
+
+    if (params.candidates) {
+        names_ch = channel.fromPath(params.candidates, checkIfExists: true)
+            .splitCsv(sep: '\t')
+            .filter { row -> row.size() >= 2 && row[0].trim() in wanted }
+            .collectFile { row -> ["${row[0].trim()}.txt", "${row[1].trim()}\n"] }
+            .map { f -> [f.baseName, f] }
+        to_model = EXTRACT_CANDIDATES(
+            names_ch.combine(CONVERT_NAMES.out.fasta).combine(CONVERT_NAMES.out.association))
+    }
+    else {
+        families_ch = channel.fromList(wanted).map { f ->
+            [f, table[f].lmin, table[f].lmax,
+             file("${db}/${f}/${f}_ref.faa", checkIfExists: true),
+             file("${db}/${f}/${f}.hmm", checkIfExists: true)]
+        }
+        SEARCH_REFERENCES(CONVERT_NAMES.out.fasta, families_ch.map { f -> f[3] }.collect())
+        def hits_ch = SEARCH_REFERENCES.out.flatten().map { h -> [h.name - '_mmseqs.tsv', h] }
+        SEARCH_CANDIDATES(
+            CONVERT_NAMES.out.fasta.combine(families_ch.join(hits_ch, failOnMismatch: true)))
+        to_model = SPLIT_FASTA(SEARCH_CANDIDATES.out.candidates)
+    }
+
+    HOMOLOGY_MODELLING(to_model.transpose(), db)
+    STRUCTURAL_ALIGNMENT(HOMOLOGY_MODELLING.out.models, db)
+
+    def moddir = "${params.out}/modelling"
+    BUILD_MATRIX(
+        STRUCTURAL_ALIGNMENT.out.ref_tmalign.collectFile(name: 'TMalign_by_ref.tsv', storeDir: moddir),
+        STRUCTURAL_ALIGNMENT.out.tneg_tmalign.collectFile(name: 'TMalign_by_tneg.tsv', storeDir: moddir),
+        HOMOLOGY_MODELLING.out.quality_ref.collectFile(name: 'candidates_by_ref.tsv', storeDir: moddir),
+        HOMOLOGY_MODELLING.out.quality_tneg.collectFile(name: 'candidates_by_tneg.tsv', storeDir: moddir),
+        CONVERT_NAMES.out.association
+    )
+    PREDICT(BUILD_MATRIX.out, report, model_rds)
+}
