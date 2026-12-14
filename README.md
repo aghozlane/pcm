@@ -14,7 +14,6 @@ alignment scores.
 
 ## Contents
 
-- [Introduction](#introduction)
 - [Usage](#usage)
 - [Installation](#installation)
 - [Running PCM](#running-pcm)
@@ -105,7 +104,7 @@ nextflow run pcm.nf -profile docker \
 ```
 
 On Singularity/Apptainer clusters use the matching profile, e.g.
-`-profile apptainer,slurm`; the SLurm queue and cluster options are set in
+`-profile apptainer,slurm`; the Slurm queue and cluster options are set in
 your local config (`-c my.config`).
 
 ### Main options
@@ -277,14 +276,21 @@ python -m pytest tests/python
 ```
 
 Real runs (`.github/workflows/real-run.yml`, in the container): the test
-proteome, then a sample of 119 proteins of the hs_10_4 gut catalogue whose
-PCM 1 predictions are known (`tests/validation/hs_10_4`); the predictions are
-compared with those of PCM 1:
+proteome, then proteins of the hs_10_4 gut catalogue whose PCM 1
+predictions are known (`tests/validation/hs_10_4`), 41 on pull requests and
+the whole sample of 119 on tags and on demand; the predictions are compared
+with those of PCM 1:
 
 ```bash
 nextflow run pcm.nf -profile docker --in tests/validation/hs_10_4/proteins.faa --out val
 python tests/validation/compare_v1.py val/prediction_output.tsv tests/validation/hs_10_4/pcm_v1.tsv
 ```
+
+Results of version 2.0.0 on the 119 proteins (Linux container): 116 are
+predicted again in the same family, with the PCM 1 class for 99 of them
+(85 %) and for 71 of the 73 confident PCM 1 calls; the TM-scores reproduce
+those of PCM 1 (Pearson r 0.99). The disagreements are mostly borderline
+PCM 1 calls (details in `tests/validation/hs_10_4/README.md`).
 
 ## Citation
 
