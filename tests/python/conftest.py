@@ -45,6 +45,13 @@ def hfinder():
 
 
 @pytest.fixture(scope="session")
+def search_references():
+    # imports hfinder, as when run from bin/
+    sys.path.insert(0, str(BIN))
+    return _load("search_references")
+
+
+@pytest.fixture(scope="session")
 def pdbrmsd():
     return _load("PDBRMSD")
 

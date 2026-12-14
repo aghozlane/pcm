@@ -1,5 +1,7 @@
 """CLI regression tests of the four catalogue/matrix scripts against the
 Python 2 reference outputs in data/expected/scripts/."""
+import gzip
+
 from conftest import DATA, EXPECTED, run_cli
 
 
@@ -32,10 +34,23 @@ def _cmp_fasta_bag(path, expected):
 
 
 def test_convert_names(tmp_path):
+    # expected association.tsv: the Python 2 script quoted the code of the
+    # last record only ("protein10"); the port writes it like the others
     r = run_cli("convert_names.py",
                 ["-i", DATA / "proteome_small.faa",
                  "-o", "conv_name.fasta",
                  "-a", "association.tsv"],
+                tmp_path)
+    assert r.returncode == 0, r.stderr
+    _cmp(tmp_path / "conv_name.fasta", EXPECTED / "conv_name.fasta")
+    _cmp(tmp_path / "association.tsv", EXPECTED / "association.tsv")
+
+
+def test_convert_names_gzipped_input(tmp_path):
+    gz = tmp_path / "proteome_small.faa.gz"
+    gz.write_bytes(gzip.compress((DATA / "proteome_small.faa").read_bytes()))
+    r = run_cli("convert_names.py",
+                ["-i", gz, "-o", "conv_name.fasta", "-a", "association.tsv"],
                 tmp_path)
     assert r.returncode == 0, r.stderr
     _cmp(tmp_path / "conv_name.fasta", EXPECTED / "conv_name.fasta")

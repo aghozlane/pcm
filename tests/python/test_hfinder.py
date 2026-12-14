@@ -22,17 +22,24 @@ SELECTED_FOS = ["protein%d" % i for i in (192, 196, 198, 199, 200, 201, 202)]
 NOT_SELECTED_FOS = ["protein102", "protein191", "protein195"]
 
 
-def _rerun(tmp_path):
+def _rerun(tmp_path, hits_option=False):
     out = tmp_path / "fos_candidates"
     out.mkdir()
-    for name in ("fos_candidates_hmmsearch.tbl", "fos_candidates_mmseqs.tsv",
-                 "fos_candidates_check.tsv"):
+    names = ["fos_candidates_hmmsearch.tbl", "fos_candidates_check.tsv"]
+    extra = []
+    if hits_option:
+        # MMseqs2 hits given by the pipeline (search_references.py)
+        shutil.copy(SRC / "fos_candidates_mmseqs.tsv", tmp_path / "fos_mmseqs.tsv")
+        extra = ["-hits", "fos_mmseqs.tsv"]
+    else:
+        names.append("fos_candidates_mmseqs.tsv")
+    for name in names:
         shutil.copy(SRC / name, out / name)
     r = run_cli("hfinder.py",
                 ["-q", SRC / "ref.faa", "-m", SRC / "fos.hmm",
-                 "-d", SRC / "database.fasta", "-db", "targetDB",
+                 "-d", SRC / "database.fasta",
                  "-e", "1E-5", "-lmin", "105", "-lmax", "175",
-                 "-o", "fos_candidates/fos_candidates", "-t", "1"],
+                 "-o", "fos_candidates/fos_candidates", "-t", "1"] + extra,
                 tmp_path)
     assert r.returncode == 0, r.stderr
     return out
@@ -40,6 +47,15 @@ def _rerun(tmp_path):
 
 def test_rerun_matches_real_run(tmp_path):
     out = _rerun(tmp_path)
+    for name in ("fos_candidates.fasta", "fos_candidates_hit_length.tsv",
+                 "fos_candidates_hit_properties.tsv"):
+        assert (out / name).read_bytes() == \
+            (SRC / "expected" / name).read_bytes(), name
+
+
+def test_hits_option_gives_the_same_candidates(tmp_path):
+    out = _rerun(tmp_path, hits_option=True)
+    assert not (out / "fos_candidates_mmseqs.tsv").exists()
     for name in ("fos_candidates.fasta", "fos_candidates_hit_length.tsv",
                  "fos_candidates_hit_properties.tsv"):
         assert (out / name).read_bytes() == \

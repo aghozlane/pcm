@@ -25,7 +25,9 @@ Outputs (PREFIX = -o):
   PREFIX_hit_length.tsv       every hit, its length, selected or not
   PREFIX_hit_properties.tsv   closest reference of each candidate
 Intermediate tool outputs (PREFIX_hmmsearch.tbl, PREFIX_mmseqs.tsv,
-PREFIX_check.tsv) are reused when present.
+PREFIX_check.tsv) are reused when present. The pipeline runs the MMseqs2
+search of all the families at once (search_references.py) and gives each
+family its hits with -hits.
 """
 
 import argparse
@@ -60,8 +62,9 @@ def get_arguments():
                         help='HMM of the family (HMMER3).')
     parser.add_argument('-d', dest='database', required=True,
                         help='Proteins to search (fasta).')
-    parser.add_argument('-db', dest='database_mmseqs', default=None,
-                        help='MMseqs2 database of -d (default: -d).')
+    parser.add_argument('-hits', dest='mmseqs_hits', default=None,
+                        help='MMseqs2 result of -q against -d computed '
+                             'beforehand (search_references.py): no search.')
     parser.add_argument('-e', dest='e_value', type=float, default=1e-3,
                         help='E-value threshold of both searches.')
     parser.add_argument('-lmin', dest='length_min', type=int, default=None,
@@ -248,10 +251,13 @@ def main():
     args = get_arguments()
     prefix = args.prefix
     hmm_out = prefix + "_hmmsearch.tbl"
-    mmseqs_out = prefix + "_mmseqs.tsv"
     hmmsearch(args.hmm, args.database, args.e_value, args.thread, hmm_out)
-    mmseqs_search(args.query, args.database_mmseqs or args.database,
-                  args.e_value, args.thread, args.tmp, mmseqs_out)
+    if args.mmseqs_hits:
+        mmseqs_out = args.mmseqs_hits
+    else:
+        mmseqs_out = prefix + "_mmseqs.tsv"
+        mmseqs_search(args.query, args.database, args.e_value, args.thread,
+                      args.tmp, mmseqs_out)
     hits = sorted(set(hmmsearch_hits(hmm_out)) | set(mmseqs_hits(mmseqs_out)))
     if not hits:
         print("No hit", file=sys.stderr)

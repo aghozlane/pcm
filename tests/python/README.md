@@ -22,8 +22,9 @@ small stand-in scripts).
 
 | file | covers |
 |---|---|
-| `test_cli_pipeline.py` | `convert_names`, `grab_catalogue_sequence` (`-l`, `-i`, `-n`), `extract_sequence` CLIs vs the py2 byte-level outputs; `compute_matrix` (Modeller + TM-align columns only since the pipeline was slimmed) vs the py2 matrix restricted to these columns |
-| `test_hfinder.py` | `hfinder.py` (rewritten: hmmsearch + MMseqs2 union only): re-run on the tool outputs of a real container run (fos, example proteome) vs that run's outputs; every candidate, including the hmmsearch-only ones, gets its identity/coverage; hit parsers, length filter, FASTA extraction and identity/similarity/coverage on the py2 ground truth |
+| `test_cli_pipeline.py` | `convert_names` (plain and gzipped input; last association row unquoted like the others, unlike py2), `grab_catalogue_sequence` (`-l`, `-i`, `-n`), `extract_sequence` CLIs vs the py2 byte-level outputs; `compute_matrix` (Modeller + TM-align columns only since the pipeline was slimmed) vs the py2 matrix restricted to these columns |
+| `test_hfinder.py` | `hfinder.py` (rewritten: hmmsearch + MMseqs2 union only): re-run on the tool outputs of a real container run (fos, example proteome) vs that run's outputs; every candidate, including the hmmsearch-only ones, gets its identity/coverage; MMseqs2 hits given with `-hits` give the same outputs; hit parsers, length filter, FASTA extraction and identity/similarity/coverage on the py2 ground truth |
+| `test_search_references.py` | `search_references.py` (one MMseqs2 search for all the families): family names, prefixed queries (reference files without a final newline), split of the hits; with `mmseqs` on the PATH, the split hits equal those of one search per family |
 | `test_modeller.py` | `modeller_script.py` (reduced to the pipeline path): template choice on a real blastp output, alignment input (candidate + template sequences from the PDB files) byte-identical to the py2 run and to the previous version (3 templates), PIR alignment, Modeller summary, PSIPRED input/commands/parsing/restraint clusters, arguments |
 | `test_pdbrmsd.py` | `PDBRMSD.py` (reduced to TM-align): parsing of real TM-align outputs (PCM 1 binary and bioconda 20240303 layouts), best template choice and ties, CLI with a TM-align stand-in |
 

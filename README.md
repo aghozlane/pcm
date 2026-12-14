@@ -111,7 +111,7 @@ your local config (`-c my.config`).
 
 | Option | Default | Description |
 |---|---|---|
-| `--in` | example proteome | multifasta of protein sequences |
+| `--in` | example proteome | multifasta of protein sequences, plain or gzipped |
 | `--out` | `results` | output directory |
 | `--candidates` | – | TSV `family<TAB>sequence_name` to model directly (skips the search) |
 | `--family` | the 22 ARD families | comma-separated families (see `database/families.tsv`) |
@@ -132,7 +132,13 @@ explicitly with `--family` if you need it.
 For each family, the candidates are the union of two searches against the
 input proteins: `hmmsearch` with the family HMM, and a sensitive MMseqs2
 search (`-s 7.5 --max-seqs 10000`) with the family reference sequences, both
-at `--hfinder_evalue`. The hits whose length is outside the family window
+at `--hfinder_evalue`. The MMseqs2 search is run once with the reference
+sequences of all the requested families (`bin/search_references.py`), which
+gives the same hits as one search per family (the E-value of a hit depends
+on the input proteins only) with one pass over the proteins and no index on
+disk: with 4 threads, on the example proteome replicated 10 times (483,710
+proteins, 22 families), 163 s instead of 173 s and no 2.1 GB index. The
+hits whose length is outside the family window
 (`database/families.tsv`) are dropped. Each candidate is then aligned with
 every reference sequence (MMseqs2, prefilter off) to report its identity,
 similarity and coverage with its closest reference

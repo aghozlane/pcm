@@ -14,7 +14,7 @@ def usage() {
       nextflow run pcm.nf --in <proteins.faa> --out <output_dir> -profile <docker|singularity|apptainer>[,slurm]
 
     Input / output
-      --in                    Multifasta of protein sequences (default ${params.in})
+      --in                    Multifasta of protein sequences, plain or gzipped (default ${params.in})
       --out                   Output directory (default ${params.out})
       --candidates            Optional TSV (family<TAB>sequence_name) of sequences to model directly,
                               skipping the candidate search. Sequence names are the first word of
@@ -75,10 +75,12 @@ def familyTable(path) {
 }
 
 /*
- * Rename sequences to protein<N> (safe names for every tool) and keep the mapping.
+ * Rename sequences to protein<N> (safe names for every tool) and keep the
+ * mapping (association.tsv, the only file published). Plain or gzipped fasta.
  */
 process CONVERT_NAMES {
-    publishDir "${params.out}", mode: 'copy'
+    tag "${fasta.name}"
+    publishDir "${params.out}", mode: 'copy', pattern: 'association.tsv'
 
     input:
     path fasta
@@ -126,35 +128,41 @@ process EXTRACT_CANDIDATES {
     """
 }
 
-process INDEX_QUERY {
-    tag "${fasta.baseName}"
+/*
+ * MMseqs2 part of the candidate search: one sensitive search of the
+ * reference sequences of all the requested families against the proteins
+ * (one pass over the proteins, no index on disk), hits split per family.
+ */
+process SEARCH_REFERENCES {
+    tag "${refs.size()} families"
     cpus params.cpu_candidates
 
     input:
     path fasta
+    path refs, arity: '1..*'
 
     output:
-    tuple path(fasta), path('index/*')
+    path 'hits/*_mmseqs.tsv'
 
     script:
     """
-    mkdir index
-    mmseqs createdb ${fasta} index/targetDB
-    mmseqs createindex index/targetDB tmp --threads ${task.cpus}
+    search_references.py -d ${fasta} -r ${refs} -e ${params.hfinder_evalue} \\
+        -o hits -t ${task.cpus} -tmp tmp
     rm -rf tmp
     """
 
     stub:
     """
-    mkdir index && touch index/targetDB
+    mkdir hits
+    for f in ${refs}; do touch hits/\$(basename \$f _ref.faa)_mmseqs.tsv; done
     """
 }
 
 /*
  * Candidate search of one family: union of hmmsearch with the family HMM and
- * of a sensitive MMseqs2 search with the reference sequences, filtered on
- * length; identity / similarity / coverage of each candidate with its
- * closest reference.
+ * of the MMseqs2 hits of its reference sequences (SEARCH_REFERENCES),
+ * filtered on length; identity / similarity / coverage of each candidate
+ * with its closest reference.
  */
 process SEARCH_CANDIDATES {
     tag "${fam}"
@@ -162,7 +170,7 @@ process SEARCH_CANDIDATES {
     cpus params.cpu_candidates
 
     input:
-    tuple path(fasta), path(index), val(fam), val(lmin), val(lmax), path(ref_faa), path(hmm)
+    tuple path(fasta), val(fam), val(lmin), val(lmax), path(ref_faa), path(hmm), path(hits)
 
     output:
     tuple val(fam), path("${fam}_candidates/${fam}_candidates.fasta"), optional: true, emit: candidates
@@ -171,7 +179,7 @@ process SEARCH_CANDIDATES {
     script:
     """
     mkdir -p ${fam}_candidates tmp
-    hfinder.py -q ${ref_faa} -m ${hmm} -d ${fasta} -db targetDB -tmp tmp -e ${params.hfinder_evalue} \\
+    hfinder.py -q ${ref_faa} -m ${hmm} -d ${fasta} -hits ${hits} -tmp tmp -e ${params.hfinder_evalue} \\
         -lmin ${lmin} -lmax ${lmax} -o ${fam}_candidates/${fam}_candidates -t ${task.cpus}
     """
 
@@ -396,8 +404,10 @@ workflow {
              file("${db}/${f}/${f}_ref.faa", checkIfExists: true),
              file("${db}/${f}/${f}.hmm", checkIfExists: true)]
         }
-        INDEX_QUERY(CONVERT_NAMES.out.fasta)
-        SEARCH_CANDIDATES(INDEX_QUERY.out.combine(families_ch))
+        SEARCH_REFERENCES(CONVERT_NAMES.out.fasta, families_ch.map { f -> f[3] }.collect())
+        def hits_ch = SEARCH_REFERENCES.out.flatten().map { h -> [h.name - '_mmseqs.tsv', h] }
+        SEARCH_CANDIDATES(
+            CONVERT_NAMES.out.fasta.combine(families_ch.join(hits_ch, failOnMismatch: true)))
         to_model = SPLIT_FASTA(SEARCH_CANDIDATES.out.candidates)
     }
 
