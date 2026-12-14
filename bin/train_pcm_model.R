@@ -10,6 +10,12 @@
 # 5-fold CV (misclassification error), trained on the odd rows (discovery
 # set) and evaluated on the even rows (validation set). The cost is now tuned
 # on the discovery set only, so the validation AUC is not optimistic.
+#
+# Features: the ref - tneg differences of the Modeller and TM-align scores.
+# The ProSA, ProQ, MyPMFs and MAMMOTH scores of the original model are not
+# used: dropping them does not lower the AUC (bin/feature_ablation.R,
+# model/ablation_summary.tsv), and they were the slowest and most fragile
+# steps of the pipeline (web service, 32-bit legacy binaries).
 
 suppressPackageStartupMessages({
   library(e1071)
@@ -23,9 +29,8 @@ seed <- 20181203L
 set.seed(seed)
 
 um <- read.delim(train_file, check.names = TRUE)
-# d_molpdf, d_dope_score, d_GA341_score, d_zscore, d_maxsub, d_lgscore, d_mypmfs,
-# d_Z.score_mammoth, d_TM.score_mammoth, d_RMSD_TMalign, d_TM.score_TMalign
-features <- names(um)[c(3:4, 6:14)]
+features <- c("d_molpdf", "d_dope_score", "d_GA341_score",
+              "d_RMSD_TMalign", "d_TM.score_TMalign")
 x <- um[, features]
 y <- factor(um$Type, levels = c("Ref", "tneg"))
 stopifnot(!anyNA(y), !anyNA(x))

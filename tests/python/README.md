@@ -21,13 +21,13 @@ and the few code paths that POST to web services are stubbed).
 
 | file | covers |
 |---|---|
-| `test_cli_pipeline.py` | `convert_names`, `grab_catalogue_sequence` (`-l`, `-i`, `-n`), `extract_sequence`, `compute_matrix` CLIs vs the py2 byte-level outputs |
+| `test_cli_pipeline.py` | `convert_names`, `grab_catalogue_sequence` (`-l`, `-i`, `-n`), `extract_sequence` CLIs vs the py2 byte-level outputs; `compute_matrix` (Modeller + TM-align columns only since the pipeline was slimmed) vs the py2 matrix restricted to these columns |
 | `test_hfinder_fast.py` | full re-run of the pcm.nf `SEARCH_CANDIDATES` invocation (mmseqs + fastcheck) for the `fos` and `qnr` families with the py2 MMseqs2 output pre-staged: hit length, hit properties, extracted FASTA, hconfig |
 | `test_hfinder_slow.py` | re-run of the cumulative (blastp+hmmsearch+ssearch) path up to the length filter / extraction, and a byte-level round-trip of the py2 `all_hit_properties.tsv` format |
 | `test_hfinder_units.py` | every parsing/filtering function of hfinder (extract_homology for the 3 formats, mmseqs property extraction, length filter, register_fasta, estimate_parameters incl. the py2 round-half-up semantics, Inconfig, check_parameters, write_check_data, ...) |
 | `test_pdbrmsd_units.py` | TM-align / MAMMOTH output parsing on real 1LQK-1NPB files, command building, PDB position extraction, report writer, config |
 | `test_modeller_units.py` | modeller_script parsing: summary, psipred horiz + clustering, PDB sequence extraction, ProQ / mypmfs / PROSA result parsing, config read (py2 file) and write, PDB download URL, template identification parsing |
-| `test_modeller_cli.py` | the pcm.nf `PROSA_CHECK` / model-check CLIs end-to-end (in-process) reproducing the py2 `result_prosa_*.txt` / `result_proq_*.txt` / `result_mypmfs_*.txt` byte for byte; PROSA retry logic |
+| `test_modeller_cli.py` | the modeller_script check CLIs (ProSA / ProQ / MyPMFs; kept in the script for standalone use, no longer called by pcm.nf) end-to-end (in-process) reproducing the py2 `result_prosa_*.txt` / `result_proq_*.txt` / `result_mypmfs_*.txt` byte for byte; PROSA retry logic |
 
 ## Known intentional differences vs the Python 2 original
 

@@ -87,14 +87,25 @@ def test_extract_sequence(tmp_path):
 
 
 def test_compute_matrix(tmp_path):
+    # The matrix now keeps the Modeller + TM-align columns only (the
+    # classifier's tools, see bin/feature_ablation.R). Its values must be
+    # those of the Python 2 matrix (computed with all the tools) restricted
+    # to these columns.
     cm = DATA / "compute_matrix"
     r = run_cli("compute_matrix.py",
-                ["-sr", cm / "candidates_by_ref.tsv",
-                 "-sn", cm / "candidates_by_tneg.tsv",
-                 "-ar", cm / "mammoth_by_ref.tsv", cm / "TMalign_by_ref.tsv",
-                 "-an", cm / "mammoth_by_tneg.tsv", cm / "TMalign_by_tneg.tsv",
+                ["-sr", cm / "quality_by_ref.tsv",
+                 "-sn", cm / "quality_by_tneg.tsv",
+                 "-ar", cm / "TMalign_by_ref.tsv",
+                 "-an", cm / "TMalign_by_tneg.tsv",
                  "-n", cm / "association.tsv",
                  "-o", "pcm_result.tsv"],
                 tmp_path)
     assert r.returncode == 0, r.stderr
-    _cmp(tmp_path / "pcm_result.tsv", EXPECTED / "pcm_result.tsv")
+    got = (tmp_path / "pcm_result.tsv").read_text().splitlines()
+    header = got[0].split("\t")
+    py2 = (EXPECTED / "pcm_result.tsv").read_text().splitlines()
+    py2_header = py2[0].split("\t")
+    assert set(header) <= set(py2_header)
+    idx = [py2_header.index(c) for c in header]
+    expected = ["\t".join(row.split("\t")[i] for i in idx) for row in py2]
+    assert got == expected

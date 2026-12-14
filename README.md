@@ -46,11 +46,10 @@ yourself you need a Modeller licence key (free for academic use,
 docker build --platform linux/amd64 --build-arg KEY_MODELLER=XXXX -t pcm container/
 ```
 
-The image contains Python 3.12, R 4.4 and Modeller 10, plus the structure
-quality tools (ProQ 1, MyPMFs, LGscore, MaxSub, NACCESS, STRIDE, MAMMOTH,
-TM-align, PSIPRED single-sequence, MMseqs2/BLAST/HMMER/ClustalO). The
-legacy score binaries are taken unchanged from the published PCM image so
-that scores stay comparable with earlier runs.
+The image contains Python 3.12, R 4.4 and Modeller 10, MMseqs2, BLAST and
+Clustal Omega, plus TM-align and PSIPRED single-sequence taken unchanged from
+the published PCM image, so that the TM-align scores and the PSIPRED
+restraints used for modelling stay comparable with the learning set.
 
 ### Nextflow
 
@@ -102,8 +101,8 @@ explicitly with `--family` if you need it.
 ### The database
 
 The family databases (HMMs, reference / negative template sequences and
-structures) live in `database/`, and the model training set in
-`trained_data/`. They are distributed with the repository for now.
+structures) and the classifier learning set live in `database/`. They are
+distributed with the repository for now.
 
 ### The classifier
 
@@ -116,13 +115,25 @@ only loads it at prediction time (fast and reproducible). To retrain it
 Rscript bin/train_pcm_model.R database/universal_model2.tsv model/pcm_svm.rds
 ```
 
+It uses five features: the reference minus negative differences of the
+Modeller scores (molpdf, DOPE, GA341) and of the TM-align alignment to the
+templates (RMSD, TM-score). The original PCM also used ProSA, ProQ, MyPMFs
+and MAMMOTH scores. A tool-by-tool ablation on the learning set
+(`bin/feature_ablation.R`: every subset of tools, 10 x 5-fold cross-validation
+with the SVM cost tuned inside each fold) showed that they do not improve the
+classification: AUC 0.961 with Modeller + TM-align only, 0.963 for the best
+subset and 0.958 with all the tools, differences not significant
+(`model/ablation_summary.tsv`). They were also the slowest and most fragile
+steps (the ProSA web service, 32-bit legacy binaries), so the pipeline no
+longer runs them. On the held-out validation half of the learning set the
+shipped model has an AUC of 0.959 [95% CI 0.936-0.982].
+
 ## Results
 
 ### PCM result
 
-`pcm_result.tsv` contains all the scores collected on the modelled
-structures and their differences (columns prefixed `d_`). Two kinds of score
-are used:
+`pcm_result.tsv` contains the scores collected on the modelled structures
+and their differences (columns prefixed `d_`). Two kinds of score are used:
 
 - statistical potentials that describe the quality of a model,
 - scores of the structural alignment between the model and the reference /
@@ -130,29 +141,21 @@ are used:
 
 #### Model quality
 
-The model quality is estimated by Modeller, ProSA and ProQ.
-
 Score | Software | Description
 ---|---|---
 molpdf | Modeller | Objective function optimized by Modeller
 dope_score | Modeller | DOPE score of the model
-normalized_dope | Modeller | Normalized DOPE score
+normalized_dope | Modeller | Normalized DOPE score (reported, not used by the classifier)
 GA341_score | Modeller | GA341 all-atom knowledge-based score (Melo et al., 2002; John & Šali, 2003)
-zscore | ProSA | Compatibility of a sequence with a given fold (Sippl, 1993)
-maxsub | ProQ | MaxSub: structural comparison score divided by the length of the correct target structure (Wallner & Elofsson, 2003)
-lgscore | ProQ | Levitt-Gerstein (LG) score from atom/residue contacts, accessibility and secondary-structure agreement (Wallner & Elofsson, 2003)
-mypmfs | MyPMFs | Energy potential learned on the ARD set of PCM (Postic et al., 2018)
 
 #### Quality of the structural alignment
 
 Structural alignment tools find the maximum subset of similar local
 structures whose corresponding C-alpha atoms are close in cartesian space.
-We align the model with the reference ARDs used as Modeller templates.
+We align the model with the templates of its side (reference or negative).
 
 Score | Software | Description
 ---|---|---
-Z-score_mammoth | MAMMOTH | Probability of obtaining the aligned-residue proportion by chance (extreme-value fit)
-TM-score_mammoth | MAMMOTH | Template Modeling score (Zhang & Skolnick, 2004)
 RMSD_TMalign | TM-align | Root mean square distance between corresponding residues
 TM-score_TMalign | TM-align | Template Modeling score (Zhang & Skolnick, 2004)
 
@@ -176,11 +179,10 @@ estimated quality of the prediction (`Very_likely_ref`, `Likely_ref`,
 | **\<fam\>_candidates.fasta** | candidates/ | Hits selected for one family (sequence + length criteria) |
 | **\<fam\>_candidates_hit_length.tsv** | candidates/ | Hits that meet the length criteria |
 | **\<fam\>_candidates_hit_properties.tsv** | candidates/ | Identity, similarity, coverage of each hit |
-| **candidates_by_ref.tsv** | modelling/ | Model quality of candidates modelled on reference templates |
-| **candidates_by_tneg.tsv** | modelling/ | Model quality of candidates modelled on negative templates |
-| **mammoth_by_ref.tsv** / **mammoth_by_tneg.tsv** | modelling/ | Structural alignment against the templates with MAMMOTH |
+| **candidates_by_ref.tsv** | modelling/ | Modeller scores of the best model of each candidate on the reference templates |
+| **candidates_by_tneg.tsv** | modelling/ | Modeller scores of the best model of each candidate on the negative templates |
 | **TMalign_by_ref.tsv** / **TMalign_by_tneg.tsv** | modelling/ | Structural alignment against the templates with TM-align |
-| **best_model_ref** / **best_model_tneg** | modelling/ | Best model per candidate, built on reference / negative templates |
+| **\<fam\>_\<protein\>_ref_best.pdb** / **\<fam\>_\<protein\>_tneg_best.pdb** | modelling/ | Best model per candidate, built on reference / negative templates |
 
 The other files are intermediate results.
 
@@ -192,16 +194,10 @@ The other files are intermediate results.
   Altschul et al. (1990) *J. Mol. Biol.* 215:403-410.
 * **Clustal Omega** — multiple sequence alignment.
   Sievers & Higgins (2014).
-* **HMMER** — reference family HMMs are kept in the database (documented,
-  not used by the current search).
-  Johnson, Eddy & Portugaly (2010) *BMC Bioinformatics* 11:431.
 * **Modeller** — homology modelling. Fiser & Do (2000) *Protein Sci* 9:1753-1773.
-* **MyPMFs** — model quality on the PCM ARD set. Postic et al. (2018) *Biochimie* 151:37-41.
-* **ProQ** — model quality. Wallner & Elofsson (2003) *Protein Sci* 12:1073-1086.
-* **ProSA** — model quality web service. Wiederstein & Sippl (2007) *NAR* 35:W407-W410.
 * **PSIPRED** — secondary structure used as topology constraint. Jones (1999) *J. Mol. Biol.* 292:195-202.
-* **R packages** — e1071 (SVM), pROC, corrplot, ggplot2, ggbiplot, DT,
-  pander, knitr, rmarkdown.
+* **TM-align** — structural alignment. Zhang & Skolnick (2005) *Nucleic Acids Res.* 33:2302-2309.
+* **R packages** — e1071 (SVM), pROC, ggplot2, DT, knitr, rmarkdown.
 
 ## Testing
 

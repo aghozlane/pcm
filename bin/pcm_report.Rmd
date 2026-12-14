@@ -12,7 +12,6 @@ suppressPackageStartupMessages({
   library(knitr)
   library(e1071)
   library(ggplot2)
-  library(corrplot)
   library(DT)
 })
 knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
@@ -21,7 +20,9 @@ pcm <- read.delim(params$pcm, check.names = TRUE)
 ```
 
 PCM classifies each candidate from the differences between the quality of its
-best model built on reference templates (Ref) and on negative templates (tneg).
+best model built on reference templates (Ref) and on negative templates (tneg):
+Modeller scores (molpdf, DOPE, GA341) and TM-align alignment to the templates
+(RMSD, TM-score).
 The classifier is a support vector machine (radial kernel, cost = `r signif(m$cost, 3)`)
 trained once on the PCM learning set (`r m$training_file`, `r sum(m$validation$class_counts)`
 modelled proteins: `r m$validation$class_counts[["Ref"]]` Ref, `r m$validation$class_counts[["tneg"]]` tneg)

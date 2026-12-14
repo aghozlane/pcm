@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Download the PCM database (family template sequences/structures + training
-# data) from Zenodo when it is not present in the repository.
+# Download the PCM database (family template sequences/structures and the
+# classifier learning set) from Zenodo when it is not present in the
+# repository. The tarball holds the content of database/ at its root
+# (built with: tar -C database -czf pcm_database.tar.gz .).
 #
 # Usage:
 #   DATABASE_ZENODO_URL=https://zenodo.org/records/<id>/files/pcm_database.tar.gz \

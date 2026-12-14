@@ -13,8 +13,6 @@ dependencies:
   - pytest
   # candidate search / template identification / alignment
   - blast
-  - hmmer
-  - fasta3
   - mmseqs2
   - clustalo
   # classification report
@@ -25,8 +23,6 @@ dependencies:
   - r-ggplot2
   - r-proc
   - r-dt
-  - r-corrplot
-  - r-pander
   - pandoc
   # nextflow needs ps
   - procps-ng
