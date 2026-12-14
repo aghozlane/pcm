@@ -62,6 +62,8 @@ ALN_INPUT = "alignment_input.fasta"
 ALN_FASTA = "alignment.fasta"
 ALN_PIR = "alignment.pir"
 SUMMARY = "modeller_summary.csv"
+# template structures named after their code, for Modeller
+TEMPLATE_DIR = "templates"
 
 
 def get_arguments(argv=None):
@@ -182,6 +184,19 @@ def get_templates(fasta, template_db, pdb_dir, number, thread):
                      .format(code, pdb_dir))
         files.append(path)
     return codes, files
+
+
+def stage_templates(codes, files, directory=TEMPLATE_DIR):
+    """Copy of each template structure named <code>.pdb: Modeller looks
+    the structures up by code, case-sensitively, while the cleaned PDB
+    directory may hold them under another case (1bo4 -> 1BO4.pdb)."""
+    os.makedirs(directory, exist_ok=True)
+    staged = []
+    for code, path in zip(codes, files):
+        target = os.path.join(directory, code + ".pdb")
+        shutil.copyfile(path, target)
+        staged.append(target)
+    return staged
 
 
 def get_pdb_sequence(pdb_file):
@@ -409,6 +424,7 @@ def main():
     os.chdir(args.results)
     codes, files = get_templates(args.fasta, args.template_db, args.pdb_dir,
                                  args.number_templates, args.thread)
+    files = stage_templates(codes, files)
     write_alignment_input(model, sequence, codes, files, ALN_INPUT)
     alignment_file = align(ALN_INPUT, codes)
     if args.run_psipred:

@@ -75,3 +75,4 @@ jobs:
             results_hs_10_4/pipeline_info
             .nextflow.log
           if-no-files-found: ignore
+          include-hidden-files: true

@@ -75,6 +75,25 @@ def test_find_cleaned_pdb(modeller_script, tmp_path):
     assert modeller_script.find_cleaned_pdb(str(tmp_path), "1LQK") is None
 
 
+def test_stage_templates_names_files_after_the_codes(modeller_script,
+                                                     tmp_path, monkeypatch):
+    # aac3_1 lists 1bo4 while the cleaned PDB directory holds 1BO4.pdb:
+    # Modeller looks the structure up by code, case-sensitively on Linux
+    pdb_dir = tmp_path / "cleaned_pdb"
+    pdb_dir.mkdir()
+    (pdb_dir / "1BO4.pdb").write_text("ATOM 1BO4\n")
+    (pdb_dir / "4w83.pdb").write_text("ATOM 4w83\n")
+    work = tmp_path / "work"
+    work.mkdir()
+    monkeypatch.chdir(work)
+    files = [modeller_script.find_cleaned_pdb(str(pdb_dir), c)
+             for c in ("1bo4", "4w83")]
+    staged = modeller_script.stage_templates(["1bo4", "4w83"], files)
+    assert staged == ["templates/1bo4.pdb", "templates/4w83.pdb"]
+    assert sorted(os.listdir(work / "templates")) == ["1bo4.pdb", "4w83.pdb"]
+    assert (work / "templates" / "1bo4.pdb").read_text() == "ATOM 1BO4\n"
+
+
 def test_get_pdb_sequence(modeller_script):
     got = modeller_script.get_pdb_sequence(
         str(MC / "protein198.B99990001.pdb"))
