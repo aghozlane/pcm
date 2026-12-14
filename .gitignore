@@ -14,7 +14,8 @@ test_cmd_sing.txt
 script_analysis
 modelingconfig.cfg
 img
-database/worknewdb
+# downloaded from Zenodo (scripts/download_database.sh)
+/database/
 bin/compute_matrix_old.py
 
 # the test fixture is intentionally committed

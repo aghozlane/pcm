@@ -26,6 +26,11 @@ jobs:
         run: |
           curl -s https://get.nextflow.io | bash
           ./nextflow -version | head -2
+      # the pipeline downloads the database from Zenodo when it is absent
+      - uses: actions/cache@v4
+        with:
+          path: database
+          key: pcm-database-${{ hashFiles('scripts/download_database.sh') }}
       - name: Run pipeline with stubs (workflow logic)
         run: |
           ./nextflow run pcm.nf --help

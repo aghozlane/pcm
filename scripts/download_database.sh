@@ -25,7 +25,7 @@ fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 echo "Downloading $DATABASE_ZENODO_URL ..." >&2
-curl -fSL -o "$tmp/pcm_database.tar.gz" "$DATABASE_ZENODO_URL"
+curl -fsSL -o "$tmp/pcm_database.tar.gz" "$DATABASE_ZENODO_URL"
 f="$tmp/pcm_database.tar.gz"
 if command -v md5sum >/dev/null 2>&1; then sum=$(md5sum "$f" | cut -d' ' -f1); else sum=$(md5 -q "$f"); fi
 [ "$sum" = "$DATABASE_MD5" ] || { echo "md5 mismatch: $sum, expected $DATABASE_MD5" >&2; exit 1; }

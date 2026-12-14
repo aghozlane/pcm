@@ -106,7 +106,7 @@ your local config (`-c my.config`).
 | `--template` | `3` | number of templates used for modelling |
 | `--cpu` / `--cpu_candidates` | `2` / `4` | CPUs per modelling / search task |
 | `--ignore_failed_models` | `true` | drop a failed candidate instead of stopping the run |
-| `--database` | `./database` | PCM database directory |
+| `--database` | `<pipeline dir>/database` | PCM database directory, downloaded from Zenodo at the first run |
 | `--model_rds` | `./model/pcm_svm.rds` | pre-trained SVM |
 
 `serpin` is a non-ARD family available in the database; request it
@@ -136,17 +136,24 @@ the original pipeline were the slow ones and are not used any more.
 ### The database
 
 The family databases (HMMs, reference / negative template sequences and
-structures) and the classifier learning set live in `database/`. They are
-distributed with the repository for now, and archived on Zenodo
-([doi:10.5281/zenodo.25191834](https://doi.org/10.5281/zenodo.25191834)):
-`scripts/download_database.sh [target_dir]` downloads and checks the archive.
+structures) and the classifier learning set are archived on Zenodo
+([doi:10.5281/zenodo.25191834](https://doi.org/10.5281/zenodo.25191834),
+243 MB). The pipeline downloads and checks (md5) the archive into `--database`
+at the first run when that directory has no `families.tsv`. To fetch it
+beforehand (e.g. on a cluster whose compute nodes have no internet access, or
+for a shared read-only installation):
+
+```bash
+./scripts/download_database.sh /path/to/pcm_database
+nextflow run pcm.nf --database /path/to/pcm_database ...
+```
 
 ### The classifier
 
 The classifier is a support vector machine (radial kernel) trained **once**
 on the PCM learning set and shipped as `model/pcm_svm.rds`; the pipeline
 only loads it at prediction time (fast and reproducible). To retrain it
-(after updating `database/universal_model2.tsv`):
+(after `scripts/download_database.sh` and updating `database/universal_model2.tsv`):
 
 ```bash
 Rscript bin/train_pcm_model.R database/universal_model2.tsv model/pcm_svm.rds

@@ -22,7 +22,7 @@ def usage() {
 
     Families
       --family                Comma-separated families to investigate (default: the 22 ARD families)
-                              Available: ${familyTable(params.families_table).keySet().join(',')}
+                              Available: ${availableFamilies()}
       --hfinder_evalue        E-value threshold of the candidate search, hmmsearch with the family
                               HMM + MMseqs2 with the reference sequences (default ${params.hfinder_evalue})
 
@@ -37,9 +37,31 @@ def usage() {
                               the run (default ${params.ignore_failed_models})
 
     Data
-      --database              PCM database directory (default ${params.database})
+      --database              PCM database directory (default ${params.database}); downloaded
+                              from Zenodo (doi:10.5281/zenodo.25191834, 243 MB) at the first run
+                              when it holds no families.tsv
       --model_rds             Trained SVM (default ${params.model_rds})
     """.stripIndent()
+}
+
+// The PCM database (Zenodo, doi:10.5281/zenodo.25191834) is downloaded into
+// --database at the first run, when that directory has no families.tsv.
+def ensureDatabase(dir) {
+    def db = file(dir)
+    if (!file("${db}/families.tsv").exists()) {
+        log.info "PCM database not found in ${db}: downloading it from Zenodo (243 MB)"
+        def proc = ['bash', "${projectDir}/scripts/download_database.sh".toString(), db.toString()].execute()
+        proc.waitForProcessOutput(System.out, System.err)
+        if (proc.exitValue() != 0) {
+            error "PCM database download failed: run scripts/download_database.sh <dir> and pass --database <dir>"
+        }
+    }
+    return db
+}
+
+def availableFamilies() {
+    def table = file("${params.database}/families.tsv")
+    return table.exists() ? familyTable(table).keySet().join(',') : 'see families.tsv in the database'
 }
 
 // families.tsv: family, lmin, lmax, description
@@ -351,13 +373,13 @@ workflow {
         exit(0)
     }
 
-    def table = familyTable(params.families_table)
+    def db = ensureDatabase(params.database)
+    def table = familyTable("${db}/families.tsv")
     def wanted = params.family.toString().tokenize(',')*.trim()
     def unknown = wanted.findAll { f -> !table.containsKey(f) }
     if (unknown) {
         error "Unknown family: ${unknown.join(', ')}. Available: ${table.keySet().join(', ')}"
     }
-    def db = file(params.database, checkIfExists: true)
     def model_rds = file(params.model_rds, checkIfExists: true)
     def report = file(params.report_rmd, checkIfExists: true)
 
@@ -375,8 +397,8 @@ workflow {
     else {
         families_ch = channel.fromList(wanted).map { f ->
             [f, table[f].lmin, table[f].lmax,
-             file("${params.database}/${f}/${f}_ref.faa", checkIfExists: true),
-             file("${params.database}/${f}/${f}.hmm", checkIfExists: true)]
+             file("${db}/${f}/${f}_ref.faa", checkIfExists: true),
+             file("${db}/${f}/${f}.hmm", checkIfExists: true)]
         }
         INDEX_QUERY(CONVERT_NAMES.out.fasta)
         SEARCH_CANDIDATES(INDEX_QUERY.out.combine(families_ch))
