@@ -46,8 +46,8 @@ yourself you need a Modeller licence key (free for academic use,
 docker build --platform linux/amd64 --build-arg KEY_MODELLER=XXXX -t pcm container/
 ```
 
-The image contains Python 3.12, R 4.4 and Modeller 10, MMseqs2, BLAST and
-Clustal Omega, plus TM-align and PSIPRED single-sequence taken unchanged from
+The image contains Python 3.12, R 4.4 and Modeller 10, HMMER, MMseqs2, BLAST
+and Clustal Omega, plus TM-align and PSIPRED single-sequence taken unchanged from
 the published PCM image, so that the TM-align scores and the PSIPRED
 restraints used for modelling stay comparable with the learning set.
 
@@ -87,7 +87,7 @@ your local config (`-c my.config`).
 | `--candidates` | – | TSV `family<TAB>sequence_name` to model directly (skips the search) |
 | `--family` | the 22 ARD families | comma-separated families (see `database/families.tsv`) |
 | `--hfinder_evalue` | `1e-5` | e-value threshold of the candidate search |
-| `--modelling_quality` | `fast` | Modeller quality level, `fast`/`normal`/`high` (the candidate search always uses MMseqs2) |
+| `--modelling_quality` | `fast` | Modeller quality level, `fast`/`normal`/`high` |
 | `--model` | `6` | number of models per template set |
 | `--template` | `3` | number of templates used for modelling |
 | `--cpu` / `--cpu_candidates` | `2` / `4` | CPUs per modelling / search task |
@@ -97,6 +97,25 @@ your local config (`-c my.config`).
 
 `serpin` is a non-ARD family available in the database; request it
 explicitly with `--family` if you need it.
+
+### The candidate search
+
+For each family, the candidates are the union of two searches against the
+input proteins: `hmmsearch` with the family HMM, and a sensitive MMseqs2
+search (`-s 7.5 --max-seqs 10000`) with the family reference sequences, both
+at `--hfinder_evalue`. The hits whose length is outside the family window
+(`database/families.tsv`) are dropped. Each candidate is then aligned with
+every reference sequence (MMseqs2, prefilter off) to report its identity,
+similarity and coverage with its closest reference
+(`<fam>_candidates_hit_properties.tsv`).
+
+On the example proteome (48,371 proteins, 22 families, E <= 1e-5) the HMM
+search finds 482 candidates and MMseqs2 alone 317: MMseqs2 misses 214 of
+the HMM candidates, remote homologues (median E-value 1e-8) that are the
+target of PCM, while it finds 49 that the HMMs miss. The union gives 531
+candidates. The HMM search itself is the fastest step (2 s for the 22
+families); BLAST and SSEARCH searches and the per-pair clustalo check of
+the original pipeline were the slow ones and are not used any more.
 
 ### The database
 
@@ -188,8 +207,11 @@ The other files are intermediate results.
 
 ## Dependencies
 
-* **MMseqs2** — candidate search (the only search backend; BLAST and
-  jackhmmer were dropped for speed). Beier et al. (2017) *Nat. Biotechnol.* 35:280-283.
+* **HMMER** — candidate search with the family HMMs (`hmmsearch`).
+  Eddy (2011) *PLoS Comput. Biol.* 7:e1002195.
+* **MMseqs2** — candidate search with the reference sequences, and identity /
+  coverage of the candidates with the references.
+  Steinegger & Söding (2017) *Nat. Biotechnol.* 35:1026-1028.
 * **BLAST** — used internally by the modelling step for template selection.
   Altschul et al. (1990) *J. Mol. Biol.* 215:403-410.
 * **Clustal Omega** — multiple sequence alignment.

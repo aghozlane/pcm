@@ -36,6 +36,15 @@ __maintainer__ = "Amine Ghozlane"
 __email__ = "amine.ghozlane@pasteur.fr"
 __status__ = "Developpement"
 
+# Identity / similarity / coverage of the candidates with the references:
+# MMseqs2 alignment of every reference with every candidate, prefilter off
+# (--prefilter-mode 2), so that the hits found by hmmsearch only are aligned
+# too (--exhaustive-search does not align all the pairs).
+MMSEQS_CHECK = ("%path_softmmseqs easy-search %query %database %output "
+                "%temporary --threads %proc --search-type 1 --prefilter-mode 2 "
+                "-e 1e10 --max-seqs 100000 "
+                "--format-output query,target,taln,qaln,qlen,tlen")
+
 
 class Inconfig:
 
@@ -78,6 +87,8 @@ class Inconfig:
         self.hdict["hmmsearch"] = self.config.get('Homology_config', 'hmmsearch')
         self.hdict["hmmscan"] = self.config.get('Homology_config', 'hmmscan')
         self.hdict["mmseqs"] = self.config.get('Homology_config', 'mmseqs')
+        self.hdict["mmseqs_check"] = self.config.get(
+            'Homology_config', 'mmseqs_check', fallback=MMSEQS_CHECK)
         self.hdict["clustalo"] = self.config.get('Alignment_config', 'clustalo')
 
 
@@ -117,7 +128,9 @@ class Inconfig:
                         "%hmm_db %query > log_hmmscan.txt")
         self.config.set('Homology_config', 'mmseqs', "%path_softmmseqs "
                         "easy-search %query %database %output %temporary --threads %proc "
-                        " --search-type 1 --format-output query,target,taln,qaln -s 7")
+                        " --search-type 1 -s 7.5 --max-seqs 10000 -e %e_value "
+                        "--format-output query,target,taln,qaln")
+        self.config.set('Homology_config', 'mmseqs_check', MMSEQS_CHECK)
         self.config.add_section('Alignment_config')
         self.config.set('Alignment_config', 'clustalo',
                         "%path_softclustalo -i %multifasta -o %output "
@@ -494,8 +507,15 @@ def round_half_up(value, ndigits=2):
                                          rounding=ROUND_HALF_UP))
 
 
-def estimate_parameters(query, database, seq_template, seq_aln):
-    """ Compute identity, similarity and coverage
+def estimate_parameters(query, database, seq_template, seq_aln,
+                        len_template=None, len_aln=None):
+    """ Compute identity, similarity and coverage.
+    seq_template / seq_aln are the two aligned sequences (with gaps). By
+    default the lengths are those of the aligned sequences without gaps,
+    which are the full sequences for a global alignment (clustalo). For a
+    local alignment (MMseqs2), give the full sequence lengths so that the
+    identity is relative to the shorter sequence and the coverage to the
+    longer one, as with the global alignment.
     """
     similarAA = ['AG', 'AP', 'AS', 'AT', 'DE', 'DN', 'DQ', 'ED', 'EN', 'EQ',
                 'FW', 'FY', 'GA', 'GP', 'GS', 'GT', 'HK', 'HR', 'IL', 'IM',
@@ -523,10 +543,12 @@ def estimate_parameters(query, database, seq_template, seq_aln):
             aligned += 1.0
     # identity = 100.0*count/(float(len(aln1.translate(None,"-."))
     # +len(aln2.translate(None,"-.")))/2.0)
-    similarity = 100.0 * similar / float(min(len(s1), len(s2)))
-    identity = 100.0 * id_aa / float(min(len(s1), len(s2)))
-    coverage = 100.0 * aligned / float(max(len(s1), len(s2)))
-    return [query, database, len(s1), len(s2), round_half_up(identity, 2),
+    len1 = len(s1) if len_template is None else len_template
+    len2 = len(s2) if len_aln is None else len_aln
+    similarity = 100.0 * similar / float(min(len1, len2))
+    identity = 100.0 * id_aa / float(min(len1, len2))
+    coverage = 100.0 * aligned / float(max(len1, len2))
+    return [query, database, len1, len2, round_half_up(identity, 2),
             round_half_up(similarity, 2), round_half_up(coverage, 2)]
     #return {"query":query, "database":database, "identity":identity,
             #"similarity":similarity, "coverage":coverage,"query_len": len(s1),
@@ -754,6 +776,40 @@ def extract_sequence_properties(mmseqs_result):
         sys.exit("Error cannot {0}".format(mmseqs_result))
     return result_list
 
+
+def extract_check_properties(check_result):
+    """Parse the MMseqs2 check alignment (query = reference, target =
+    candidate, taln, qaln, qlen, tlen) into properties computed on the full
+    sequence lengths."""
+    result_list = []
+    try:
+        with open(check_result, "rt") as check:
+            for line in csv.reader(check, delimiter="\t"):
+                if len(line) < 6:
+                    continue
+                result_list.append(estimate_parameters(
+                    line[0], line[1], line[2], line[3],
+                    int(line[5]), int(line[4])))
+    except IOError:
+        sys.exit("Error cannot open {0}".format(check_result))
+    return result_list
+
+
+def mmseqs_sequence_properties(results, conf_data, path_soft, query, database,
+                               listhomology, thread, tmp, force=False):
+    """Identity, similarity and coverage of every candidate with every
+    reference, from one MMseqs2 alignment of the references against the
+    candidates (replaces the clustalo pairwise check, which was the slow
+    step). listhomology must be sorted."""
+    output = results + os.sep + "mmseqs_check.tsv"
+    if not os.path.isfile(output) or force:
+        candidates = results + os.sep + "check_candidates.fasta"
+        register_fasta(results, database, listhomology, candidates)
+        run_command(replace_motif(conf_data.hdict["mmseqs_check"], path_soft,
+                                  query, candidates, None, output, thread, 0,
+                                  tmp))
+    return extract_check_properties(output)
+
 #==============================================================
 # Main program
 #==============================================================
@@ -910,14 +966,24 @@ def main():
                                                 args.filter_length_minimum,
                                                 args.filter_length_maximum,
                                                 "all")
-        if "check" in args.behavior and len(group_elements) > 0:
+        if (("check" in args.behavior or "fastcheck" in args.behavior)
+                and len(group_elements) > 0):
             # Analyse candidates
-            #if args.reverse:
-            result_stat = compute_sequence_properties(args.results, conf_data,
-                                                args.path_clustalo,
-                                                args.query, args.database,
-                                                group_elements,
-                                                args.thread)
+            if "fastcheck" in args.behavior:
+                path_mmseqs = ""
+                if "mmseqs" in args.software:
+                    path_mmseqs = get_path("mmseqs", args.path_software,
+                                           args.software.index("mmseqs"))
+                result_stat = mmseqs_sequence_properties(
+                    args.results, conf_data, path_mmseqs, args.query,
+                    args.database, group_elements, args.thread, args.tmp,
+                    "force_computation" in args.behavior)
+            else:
+                result_stat = compute_sequence_properties(args.results, conf_data,
+                                                    args.path_clustalo,
+                                                    args.query, args.database,
+                                                    group_elements,
+                                                    args.thread)
             #else:
             #result_stat = compute_sequence_properties(args.results, conf_data,
                                                     #args.path_clustalo,

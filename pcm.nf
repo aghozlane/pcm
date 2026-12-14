@@ -23,11 +23,12 @@ def usage() {
     Families
       --family                Comma-separated families to investigate (default: the 22 ARD families)
                               Available: ${familyTable(params.families_table).keySet().join(',')}
-      --hfinder_evalue        E-value threshold of the candidate search (default ${params.hfinder_evalue})
+      --hfinder_evalue        E-value threshold of the candidate search, hmmsearch with the family
+                              HMM + MMseqs2 with the reference sequences (default ${params.hfinder_evalue})
 
     Modelling
       --modelling_quality     fast, normal or high (default ${params.modelling_quality});
-                              Modeller quality level (the candidate search always uses MMseqs2)
+                              Modeller quality level
       --model                 Number of models computed (default ${params.model})
       --template              Number of templates for modelling (default ${params.template})
       --cpu                   CPUs per modelling task (default ${params.cpu})
@@ -53,10 +54,10 @@ def familyTable(path) {
 
 def renameCandidates(fam) {
     return """
-    if [ -f "${fam}_candidates/mmseqs_protein_homology.fasta" ]; then
-        mv ${fam}_candidates/mmseqs_protein_homology.fasta ${fam}_candidates/${fam}_candidates.fasta
-        mv ${fam}_candidates/mmseqs_hit_length.tsv ${fam}_candidates/${fam}_candidates_hit_length.tsv 2>/dev/null || true
-        mv ${fam}_candidates/mmseqs_hit_properties.tsv ${fam}_candidates/${fam}_candidates_hit_properties.tsv 2>/dev/null || true
+    if [ -f "${fam}_candidates/all_protein_homology.fasta" ]; then
+        mv ${fam}_candidates/all_protein_homology.fasta ${fam}_candidates/${fam}_candidates.fasta
+        mv ${fam}_candidates/all_hit_length.tsv ${fam}_candidates/${fam}_candidates_hit_length.tsv 2>/dev/null || true
+        mv ${fam}_candidates/all_hit_properties.tsv ${fam}_candidates/${fam}_candidates_hit_properties.tsv 2>/dev/null || true
     fi
     """
 }
@@ -137,13 +138,19 @@ process INDEX_QUERY {
     """
 }
 
+/*
+ * Candidate search of one family: union of hmmsearch with the family HMM and
+ * of a sensitive MMseqs2 search with the reference sequences, filtered on
+ * length; identity / similarity / coverage of each candidate with its
+ * closest reference.
+ */
 process SEARCH_CANDIDATES {
     tag "${fam}"
     publishDir "${params.out}/candidates", mode: 'copy'
     cpus params.cpu_candidates
 
     input:
-    tuple path(fasta), path(index), val(fam), val(lmin), val(lmax), path(ref_faa)
+    tuple path(fasta), path(index), val(fam), val(lmin), val(lmax), path(ref_faa), path(hmm)
 
     output:
     tuple val(fam), path("${fam}_candidates/${fam}_candidates.fasta"), optional: true, emit: candidates
@@ -152,8 +159,9 @@ process SEARCH_CANDIDATES {
     script:
     """
     mkdir -p ${fam}_candidates tmp
-    hfinder.py -q ${ref_faa} -d ${fasta} -db targetDB -tmp tmp -s mmseqs -e ${params.hfinder_evalue} \\
-        -lmin ${lmin} -lmax ${lmax} -b extract fastcheck -r ${fam}_candidates/ -n 1 -t ${task.cpus}
+    hfinder.py -q ${ref_faa} -qm ${hmm} -d ${fasta} -db targetDB -tmp tmp -s hmmsearch mmseqs \\
+        -e ${params.hfinder_evalue} -lmin ${lmin} -lmax ${lmax} -b extract cumulative fastcheck \\
+        -r ${fam}_candidates/ -n 1 -t ${task.cpus}
     ${renameCandidates(fam)}
     """
 
@@ -377,7 +385,8 @@ workflow {
     else {
         families_ch = channel.fromList(wanted).map { f ->
             [f, table[f].lmin, table[f].lmax,
-             file("${params.database}/${f}/${f}_ref.faa", checkIfExists: true)]
+             file("${params.database}/${f}/${f}_ref.faa", checkIfExists: true),
+             file("${params.database}/${f}/${f}.hmm", checkIfExists: true)]
         }
         INDEX_QUERY(CONVERT_NAMES.out.fasta)
         SEARCH_CANDIDATES(INDEX_QUERY.out.combine(families_ch))

@@ -52,7 +52,7 @@ RUN cd /tmp \
  && test -s t.horiz \
  && rm -f t.* \
  && Rscript -e 'library(e1071); library(rmarkdown); library(pROC); library(DT)' \
- && blastp -version && mmseqs version && clustalo --version
+ && blastp -version && mmseqs version && clustalo --version && hmmsearch -h | sed -n 2p
 
 LABEL org.opencontainers.image.source="https://github.com/aghozlane/pcm" \
       org.opencontainers.image.description="PCM: Pairwise Comparative Modelling" \

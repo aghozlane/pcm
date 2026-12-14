@@ -12,6 +12,7 @@ dependencies:
   - requests
   - pytest
   # candidate search / template identification / alignment
+  - hmmer
   - blast
   - mmseqs2
   - clustalo

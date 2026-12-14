@@ -127,6 +127,10 @@ def test_round_half_up_matches_python2(hfinder):
 
 
 def test_inconfig_fresh_write_matches_python2_bytes(hfinder, tmp_path):
+    # Python 2 hconfig.cfg, except two intentional changes of the port: the
+    # mmseqs search is run in sensitive mode with the requested e-value
+    # (-s 7.5 --max-seqs 10000 -e %e_value, the py2 template ignored -e), and
+    # the mmseqs_check template (identity/coverage with the references).
     res = tmp_path / "res"
     res.mkdir()
     conf = hfinder.Inconfig(None, str(res) + os.sep)
