@@ -1,7 +1,6 @@
 """Shared fixtures for the PCM Python 3 port tests.
 
-Run with a Python 3 interpreter that has pytest, numpy, pandas,
-matplotlib and requests installed, e.g.::
+Run with a Python 3 interpreter that has pytest installed, e.g.::
 
     python -m pytest tests/python -v
 

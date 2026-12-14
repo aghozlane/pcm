@@ -1,10 +1,11 @@
-# PCM Python 3 port — test suite
+# PCM Python 3 — test suite
 
-The scripts in `bin/` were ported from Python 2 to Python 3. These tests
-verify the port against **genuine Python 2 reference outputs** captured in
-the legacy container (Modeller 9.23, MMseqs2, BLAST, HMMER, TM-align,
-MAMMOTH, ProQ, mypmfs, PROSA), so they run on a plain developer host
-without any of the external bioinformatics tools.
+The scripts in `bin/` were ported from Python 2 to Python 3, then reduced to
+what the pipeline runs. These tests compare them with **genuine reference
+outputs**: files of the Python 2 run captured in the legacy container
+(Modeller 9.23, MMseqs2, BLAST, HMMER, TM-align) and intermediate files of
+real runs of the previous Python 3 version, so they run on a plain developer
+host without any of the external bioinformatics tools.
 
 ## Running
 
@@ -12,10 +13,10 @@ without any of the external bioinformatics tools.
 python -m pytest tests/python -v
 ```
 
-The interpreter needs: `pytest`, `numpy`, `pandas`, `matplotlib`,
-`requests` (Python >= 3.8). No other dependency is required; the tests
-never call the external binaries (tool outputs are pre-staged fixtures,
-and the few code paths that POST to web services are stubbed).
+The interpreter needs `pytest` only (Python >= 3.8): the pipeline scripts use
+the standard library (and Modeller, which the tests do not need). The tests
+never call the external binaries (tool outputs are pre-staged fixtures, or
+small stand-in scripts).
 
 ## What is covered on the host
 
@@ -23,34 +24,30 @@ and the few code paths that POST to web services are stubbed).
 |---|---|
 | `test_cli_pipeline.py` | `convert_names`, `grab_catalogue_sequence` (`-l`, `-i`, `-n`), `extract_sequence` CLIs vs the py2 byte-level outputs; `compute_matrix` (Modeller + TM-align columns only since the pipeline was slimmed) vs the py2 matrix restricted to these columns |
 | `test_hfinder.py` | `hfinder.py` (rewritten: hmmsearch + MMseqs2 union only): re-run on the tool outputs of a real container run (fos, example proteome) vs that run's outputs; every candidate, including the hmmsearch-only ones, gets its identity/coverage; hit parsers, length filter, FASTA extraction and identity/similarity/coverage on the py2 ground truth |
-| `test_pdbrmsd_units.py` | TM-align / MAMMOTH output parsing on real 1LQK-1NPB files, command building, PDB position extraction, report writer, config |
-| `test_modeller_units.py` | modeller_script parsing: summary, psipred horiz + clustering, PDB sequence extraction, ProQ / mypmfs / PROSA result parsing, config read (py2 file) and write, PDB download URL, template identification parsing |
-| `test_modeller_cli.py` | the modeller_script check CLIs (ProSA / ProQ / MyPMFs; kept in the script for standalone use, no longer called by pcm.nf) end-to-end (in-process) reproducing the py2 `result_prosa_*.txt` / `result_proq_*.txt` / `result_mypmfs_*.txt` byte for byte; PROSA retry logic |
+| `test_modeller.py` | `modeller_script.py` (reduced to the pipeline path): template choice on a real blastp output, alignment input (candidate + template sequences from the PDB files) byte-identical to the py2 run and to the previous version (3 templates), PIR alignment, Modeller summary, PSIPRED input/commands/parsing/restraint clusters, arguments |
+| `test_pdbrmsd.py` | `PDBRMSD.py` (reduced to TM-align): parsing of real TM-align outputs (PCM 1 binary and bioconda 20240303 layouts), best template choice and ties, CLI with a TM-align stand-in |
+
+`data/modelling/templates/` holds the CA atoms of the first chain of the
+template structures (plus the first atom of the next chain), which give the
+same sequences as the full files.
 
 ## Known intentional differences vs the Python 2 original
 
 1. **Row order of non-deterministic py2 structures**: py2 iterated
    dicts/sets in hash order, so row orders were not stable. The port is
-   deterministic (sorted rows; ties between equally close references
-   broken by reference name).
-2. **PDB download URL**: the dead `http://www.rcsb.org/pdb/files/` is
-   upgraded to `https://files.rcsb.org/download/` on config read.
-3. **PROSA web service**: the unbounded py2 recursion was replaced by a
-   bounded retry (6 attempts, exponential wait) — see
-   `test_prosa_retries_are_bounded`.
+   deterministic (sorted rows; ties between equally close references, or
+   between templates with the same TM-score, broken by name).
+2. **Intermediate file names** of `modeller_script.py` no longer carry the
+   process id (`alignment.pir`, `modeller_summary.csv`, ...).
 
-## Deferred to the container (tools not available on the host)
+## Validated on real runs (tools not available on the host)
 
-* hfinder: the hmmsearch / MMseqs2 invocations themselves (validated by
-  the real runs: 531 candidates on the example proteome, identical to an
-  independent computation).
-* modeller_script: `-l model` (Modeller 9.23: `compute_models`,
-  `save_general_data`, DOPE profiling/plots), ProQ standalone and mypmfs
-  binaries actually producing their outputs, PSIPRED, the live PROSA /
-  ProQ web services, verify3D.
-* PDBRMSD: real TM-align / MAMMOTH runs (the parsers are tested on their
-  genuine captured outputs).
-* `MyModel.py` / `train_pcm_model.R` (Modeller-only training helper).
+The reduced `modeller_script.py` / `PDBRMSD.py` were compared with the
+previous version on a real run (`-profile conda`, test proteome, the 22
+families, 6 models, 3 templates: 7 candidates of 7 families): identical
+blastp outputs, alignments, PSIPRED files, 84 models (except the date line),
+Modeller summaries, TM-align matrices and predictions. The TM-align parser
+gave the same values as the PCM 1 one on 300 random template pairs.
 
 `gen_expected_py2.py` regenerates the `data/expected/scripts/` reference
 outputs inside the legacy image if the fixtures ever change.

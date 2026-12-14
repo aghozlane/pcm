@@ -1,2 +1,0 @@
-PDB	zscore
-protein198.B99990001.pdb	-4.57

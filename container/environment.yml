@@ -4,13 +4,9 @@ channels:
   - conda-forge
   - bioconda
 dependencies:
+  # pipeline scripts: standard library only
   - python=3.12
   - modeller=10.9
-  - numpy
-  - pandas
-  - matplotlib-base
-  - requests
-  - pytest
   # candidate search / template identification / alignment
   - hmmer
   - blast

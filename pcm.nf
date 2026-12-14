@@ -216,13 +216,11 @@ process HOMOLOGY_MODELLING {
           path("*_tneg_best.pdb"), path("*_tneg_summary.csv"), optional: true, emit: models
     path "*_ref_quality.tsv", optional: true, emit: quality_ref
     path "*_tneg_quality.tsv", optional: true, emit: quality_tneg
-    path "*_ref.svg", optional: true, emit: images
 
     script:
     def qname = fam + '_' + fasta.baseName
-    def common = "-l model -f ${fasta} -pr ${db}/cleaned_pdb/ " +
-                 "-q ${params.modelling_quality} -n ${params.model} -nb ${params.template} -t ${task.cpus} " +
-                 "-pi blastp"
+    def common = "-f ${fasta} -pr ${db}/cleaned_pdb/ " +
+                 "-q ${params.modelling_quality} -n ${params.model} -nb ${params.template} -t ${task.cpus}"
     """
     mkdir -p ref/${qname} tneg/${qname}
     modeller_script.py ${common} -psi -r ref/${qname}/ -pd ${db}/${fam}/${fam}_ref_pdb.faa
@@ -234,12 +232,11 @@ process HOMOLOGY_MODELLING {
         # side is the first argument, dir the second
         local side=\$1 dir=\$2
         local summary model
-        summary=\$(ls -1 \$dir/modeller_summary_*.csv 2>/dev/null | head -1)
+        summary=\$dir/modeller_summary.csv
         model=""
-        [ -n "\$summary" ] && model=\$(sed -n 2p "\$summary" | cut -f1 | tr -d '\\r')
+        [ -f "\$summary" ] && model=\$(sed -n 2p "\$summary" | cut -f1 | tr -d '\\r')
         if [ -n "\$model" ] && [ -f \$dir/\$model ]; then
             cp \$dir/\$model ${qname}_\${side}_best.pdb
-            cp \$dir/\$(basename \$model | sed 's/pdb/svg/') ${qname}_\$side.svg 2>/dev/null || true
             cp \$summary ${qname}_\${side}_summary.csv
             # model id without .pdb, family, molpdf, DOPE, normalized DOPE, GA341
             sed -n 2p \$summary | tr -d '\\r' | awk -F'\\t' -v OFS='\\t' -v fam=${fam} \\
@@ -264,7 +261,7 @@ process HOMOLOGY_MODELLING {
     def qname = fam + '_' + fasta.baseName
     """
     for side in ref tneg; do
-        touch ${qname}_\$side.svg ${qname}_\${side}_best.pdb
+        touch ${qname}_\${side}_best.pdb
         printf 'model\\tmolpdf\\tdope\\tndope\\tga341\\n${fasta.baseName}.B99990001.pdb\\t1000\\t-20000\\t-0.5\\t1\\n' > ${qname}_\${side}_summary.csv
         printf '${fasta.baseName}.B99990001\\t${fam}\\t1000\\t-20000\\t-0.5\\t1\\n' > ${qname}_\${side}_quality.tsv
     done
@@ -301,8 +298,7 @@ process STRUCTURAL_ALIGNMENT {
             return
         fi
         cp \$best \$dir/\$model
-        PDBRMSD.py -l ${fam} -q \$dir/\$model -t \$tdir -s TMalign \\
-            -p \$(dirname \$(command -v TMalign)) -r \$dir/ -b 1 -n ${task.cpus}
+        PDBRMSD.py -l ${fam} -q \$dir/\$model -t \$tdir -o \$dir/struct_matrix_TMalign.tsv -n ${task.cpus}
     }
     struct_side ${best_pdb_ref} ${summary_ref} ${fam}_candidates_ref_vs_ref ${db}/${fam}/ref_pdb/
     struct_side ${best_pdb_tneg} ${summary_tneg} ${fam}_candidates_tneg_vs_tneg ${db}/${fam}/tneg_pdb/

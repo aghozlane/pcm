@@ -1,2 +1,0 @@
-PDB	pseudo-energy
-protein198.B99990001.pdb	21.5734
