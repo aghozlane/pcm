@@ -10,7 +10,21 @@ given family and (ii) a set of negative templates, and to assess which set
 fits the candidate better using a series of model-quality and structural
 alignment scores.
 
-<img src="flowchart.png" align="center" />
+```mermaid
+flowchart TD
+    IN["proteins (FASTA, plain or gzipped)"] --> CN["CONVERT_NAMES<br/>renamed protein1..N, association.tsv"]
+    CN --> SR["SEARCH_REFERENCES<br/>one MMseqs2 search with the reference sequences of all families"]
+    CN --> SC
+    SR --> SC["SEARCH_CANDIDATES, per family<br/>hmmsearch with the family HMM + MMseqs2 hits, length window"]
+    SC --> SF["SPLIT_FASTA<br/>one task per candidate"]
+    LIST["--candidates list"] -.-> EC["EXTRACT_CANDIDATES"]
+    EC -.-> HM
+    SF --> HM["HOMOLOGY_MODELLING<br/>templates (BLAST), PSIPRED restraints, Clustal Omega, Modeller<br/>on the reference and on the negative templates"]
+    HM --> SA["STRUCTURAL_ALIGNMENT<br/>TM-align of the models with the templates"]
+    HM --> BM["BUILD_MATRIX<br/>pcm_result.tsv"]
+    SA --> BM
+    BM --> PR["PREDICT<br/>SVM: prediction_output.tsv, result.html"]
+```
 
 ## Contents
 
@@ -25,8 +39,8 @@ alignment scores.
 
 ## Usage
 
-PCM is also available on [Galaxy](https://galaxy.pasteur.fr/) in the
-`Microbiome_analysis/PCM` section. A tutorial is available in
+PCM version 1 is also available on [Galaxy](https://galaxy.pasteur.fr/) in
+the `Microbiome_analysis/PCM` section. A tutorial is available in
 `example/PCM_in_galaxy.pdf`; the Galaxy flavour is restricted to a catalogue
 of 100,000 proteins.
 
@@ -242,6 +256,7 @@ estimated quality of the prediction (`Very_likely_ref`, `Likely_ref`,
 | **pcm_result.tsv** | main | All scores obtained during modelling against reference and negative references, fed to the classifier |
 | **prediction_output.tsv** | main | Classification result per candidate: probabilities, class, predicted quality |
 | **result.html** | main | Self-contained report: model performance (ROC, variable importance) and the prediction table |
+| **association.tsv** | main | Names given to the input proteins (`protein1`, `protein2`, ...) and their FASTA headers: the files of `candidates/` and `modelling/` use these names; `pcm_result.tsv` and `prediction_output.tsv` give both (`Sequence`, `Name`) |
 | **\<fam\>_candidates.fasta** | candidates/ | Hits selected for one family (sequence + length criteria) |
 | **\<fam\>_candidates_hit_length.tsv** | candidates/ | Hits that meet the length criteria |
 | **\<fam\>_candidates_hit_properties.tsv** | candidates/ | Identity, similarity, coverage of each hit |
