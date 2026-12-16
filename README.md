@@ -8,13 +8,13 @@ given family and (ii) a set of negative templates, and to assess which set
 fits the candidate better using a series of model-quality and structural
 alignment scores.
 
-The method applied to a real prediction: `MH0161_GL0093190`, a class A
-β-lactamase candidate of *Faecalibacterium prausnitzii* from the human gut
-catalogue hs_10_4 (`Very_likely_ref`, probability 0.976). Gray: the best
-reference template (4EWF). The model built on the reference templates
-(left) reproduces the class A fold (TM-score 0.93); the model built on the
-negative templates (right; best negative 2J9O, TM-score 0.91 with it)
-deviates from it:
+The method applied to a real prediction: `MH0433_GL0226250`, a class A
+β-lactamase candidate of *Aphodousia faecipullorum* from the human gut
+catalogue hs_10_4 (`Very_likely_ref`, probability 0.961). The model built
+on the reference templates (left; best reference 1SHV, TM-score 0.94 with
+it) reproduces the class A fold, while the model built on the negative
+templates (right; best negative 2J9O, TM-score 0.38 with it) does not
+adopt it:
 
 | reference templates | negative templates |
 |---|---|
