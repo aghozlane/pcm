@@ -10,21 +10,30 @@ given family and (ii) a set of negative templates, and to assess which set
 fits the candidate better using a series of model-quality and structural
 alignment scores.
 
-```mermaid
-flowchart TD
-    IN["proteins (FASTA, plain or gzipped)"] --> CN["CONVERT_NAMES<br/>renamed protein1..N, association.tsv"]
-    CN --> SR["SEARCH_REFERENCES<br/>one MMseqs2 search with the reference sequences of all families"]
-    CN --> SC
-    SR --> SC["SEARCH_CANDIDATES, per family<br/>hmmsearch with the family HMM + MMseqs2 hits, length window"]
-    SC --> SF["SPLIT_FASTA<br/>one task per candidate"]
-    LIST["--candidates list"] -.-> EC["EXTRACT_CANDIDATES"]
-    EC -.-> HM
-    SF --> HM["HOMOLOGY_MODELLING<br/>templates (BLAST), PSIPRED restraints, Clustal Omega, Modeller<br/>on the reference and on the negative templates"]
-    HM --> SA["STRUCTURAL_ALIGNMENT<br/>TM-align of the models with the templates"]
-    HM --> BM["BUILD_MATRIX<br/>pcm_result.tsv"]
-    SA --> BM
-    BM --> PR["PREDICT<br/>SVM: prediction_output.tsv, result.html"]
-```
+The method applied to a real prediction: `MH0161_GL0093190`, a class A
+β-lactamase candidate of *Faecalibacterium prausnitzii* from the human gut
+catalogue hs_10_4 — a species for which no antibiotic resistance
+determinant had been annotated before. The three structures are shown in
+the same orientation (each model is aligned to the reference template):
+the candidate is predicted `Very_likely_ref` (probability 0.976), the
+model built on the reference templates adopts the class A fold (same
+topology as the experimental structure), and its DOPE score (−29 998.8)
+is lower, i.e. better, than the one of the model built on the negative
+templates (−27 862.5):
+
+<table>
+<tr>
+<td align="center" width="34%"><b>reference template</b><br>(4EWF)<br>
+<img src="figures/bla_fp_template.png" width="330"><br>
+<i>experimental structure</i></td>
+<td align="center" width="33%"><b>reference modelling</b><br>
+<img src="figures/bla_fp_ref.png" width="330"><br>
+DOPE <b>−29 998.8</b><br>identity with 4EWF: 28.9 % · TM-score 0.93</td>
+<td align="center" width="33%"><b>negative modelling</b><br>
+<img src="figures/bla_fp_tneg.png" width="330"><br>
+DOPE <b>−27 862.5</b><br>TM-score 0.91</td>
+</tr>
+</table>
 
 ## Contents
 
@@ -327,6 +336,9 @@ Ruppé E., Ghozlane A., Tap J. et al. (2019) Prediction of the intestinal
 resistome by a three-dimensional structure-based method.
 _Nature Microbiology_ 4, 112-123.
 Article available [here](https://www.nature.com/articles/s41564-018-0292-6).
+
+The repository citation (and the "Cite this repository" button of GitHub,
+served by `CITATION.cff`) points to this article.
 
 ## Contact
 

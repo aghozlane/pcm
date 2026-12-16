@@ -1,0 +1,40 @@
+# Citation metadata of the PCM repository. GitHub's "Cite this
+# repository" button is served from this file.
+cff-version: 1.1.0
+title: "PCM: Pairwise Comparative Modelling"
+type: software
+description: >-
+  Functional annotation of distant homologues by pairwise comparative
+  modelling (Nextflow pipeline).
+authors:
+  - family-names: Ghozlane
+    given-names: Amine
+repository-code: "https://github.com/aghozlane/pcm"
+repository-homepage: "https://github.com/aghozlane/pcm"
+version: 2.0.0
+license: GPL-3.0
+keywords:
+  - homology modelling
+  - antimicrobial resistance
+  - protein function prediction
+  - Nextflow
+message: >-
+  If you use this software, please cite it as below, and cite the
+  associated publication.
+preferred-citation:
+  type: article
+  title: >-
+    Prediction of the intestinal resistome by a three-dimensional
+    structure-based method
+  authors:
+    - family-names: Ruppé
+      given-names: Elise
+    - family-names: Ghozlane
+      given-names: Amine
+    - family-names: Tap
+  journal: "Nature Microbiology"
+  volume: "4"
+  first-page: "112"
+  last-page: "123"
+  year: 2019
+  doi: "10.1038/s41564-018-0292-6"
