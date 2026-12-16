@@ -11,16 +11,26 @@ alignment scores.
 The method applied to a real prediction: `MH0161_GL0093190`, a class A
 β-lactamase candidate of *Faecalibacterium prausnitzii* from the human gut
 catalogue hs_10_4 — a species for which no antibiotic resistance
-determinant had been annotated before. The candidate is predicted
-`Very_likely_ref` (probability 0.976): its closest known reference is a
-distant homologue (24.3 % identity), the model built on the reference
-templates adopts the class A fold (TM-score 0.93 with 4EWF), while the
-model built on the negative templates does not adopt it (TM-score 0.91
-with the best negative template 2J9O):
+determinant had been annotated before. The three structures are shown in
+the same orientation (each model is aligned to the reference template):
+the candidate is predicted `Very_likely_ref` (probability 0.976), the
+model built on the reference templates adopts the class A fold, and its
+DOPE score (−29 998.8) is lower, i.e. better, than the one of the model
+built on the negative templates (−27 862.5):
 
-| closest reference | reference template (4EWF) | reference modelling | negative modelling |
-|---|---|---|---|
-| `CBLA_1_ACT97374` — identity 24.3 %, similarity 41.9 %, coverage 81.8 % | ![](figures/bla_fp_template.png) | ![](figures/bla_fp_ref.png) | ![](figures/bla_fp_tneg.png) |
+<table>
+<tr>
+<td align="center" width="34%"><b>reference template</b><br>(4EWF)<br>
+<img src="figures/bla_fp_template.png" width="330"><br>
+<i>experimental structure</i></td>
+<td align="center" width="33%"><b>reference modelling</b><br>
+<img src="figures/bla_fp_ref.png" width="330"><br>
+DOPE <b>−29 998.8</b> (normalized −0.24)<br>TM-score 0.93</td>
+<td align="center" width="33%"><b>negative modelling</b><br>
+<img src="figures/bla_fp_tneg.png" width="330"><br>
+DOPE <b>−27 862.5</b> (normalized +0.30)<br>TM-score 0.91</td>
+</tr>
+</table>
 
 ```mermaid
 flowchart TD
