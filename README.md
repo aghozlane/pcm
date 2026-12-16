@@ -28,7 +28,7 @@ templates (−27 862.5):
 <i>experimental structure</i></td>
 <td align="center" width="33%"><b>reference modelling</b><br>
 <img src="figures/bla_fp_ref.png" width="330"><br>
-DOPE <b>−29 998.8</b><br>identity with 4EWF: 28.9 % · TM-score 0.93</td>
+DOPE <b>−29 998.8</b><br>identity with 4EWF: 29.3 % · TM-score 0.93</td>
 <td align="center" width="33%"><b>negative modelling</b><br>
 <img src="figures/bla_fp_tneg.png" width="330"><br>
 DOPE <b>−27 862.5</b><br>TM-score 0.91</td>
