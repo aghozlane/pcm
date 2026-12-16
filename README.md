@@ -8,17 +8,19 @@ given family and (ii) a set of negative templates, and to assess which set
 fits the candidate better using a series of model-quality and structural
 alignment scores.
 
-The method applied to a real prediction: `MH0433_GL0226250`, a class A
-β-lactamase candidate of *Aphodousia faecipullorum* from the human gut
-catalogue hs_10_4 (`Very_likely_ref`, probability 0.961). The model built
-on the reference templates (left; best reference 1SHV, TM-score 0.94 with
-it) reproduces the class A fold, while the model built on the negative
-templates (right; best negative 2J9O, TM-score 0.38 with it) does not
-adopt it:
+The method applied to a real prediction: `MH0161_GL0093190`, a class A
+β-lactamase candidate of *Faecalibacterium prausnitzii* from the human gut
+catalogue hs_10_4 — a species for which no antibiotic resistance
+determinant had been annotated before. The candidate is predicted
+`Very_likely_ref` (probability 0.976): its closest known reference is a
+distant homologue (24.3 % identity), the model built on the reference
+templates adopts the class A fold (TM-score 0.93 with 4EWF), while the
+model built on the negative templates does not adopt it (TM-score 0.91
+with the best negative template 2J9O):
 
-| reference templates | negative templates |
-|---|---|
-| ![](figures/bla_fp_ref.png) | ![](figures/bla_fp_tneg.png)
+| closest reference | reference template (4EWF) | reference modelling | negative modelling |
+|---|---|---|---|
+| `CBLA_1_ACT97374` — identity 24.3 %, similarity 41.9 %, coverage 81.8 % | ![](figures/bla_fp_template.png) | ![](figures/bla_fp_ref.png) | ![](figures/bla_fp_tneg.png) |
 
 ```mermaid
 flowchart TD
