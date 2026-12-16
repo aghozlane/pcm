@@ -15,8 +15,8 @@ determinant had been annotated before. The three structures are shown in
 the same orientation (each model is aligned to the reference template):
 the candidate is predicted `Very_likely_ref` (probability 0.976), the
 model built on the reference templates adopts the class A fold (same
-topology as the experimental structure), and its DOPE score (−29 998.8,
-lower is better) is better than the one of the model built on the negative
+topology as the experimental structure), and its DOPE score (−29 998.8)
+is lower, i.e. better, than the one of the model built on the negative
 templates (−27 862.5):
 
 <table>
@@ -26,10 +26,10 @@ templates (−27 862.5):
 <i>experimental structure</i></td>
 <td align="center" width="33%"><b>reference modelling</b><br>
 <img src="figures/bla_fp_ref.png" width="330"><br>
-DOPE <b>−29 998.8</b> (lower is better)<br>identity with 4EWF: 28.9 % · TM-score 0.93</td>
+DOPE <b>−29 998.8</b><br>identity with 4EWF: 28.9 % · TM-score 0.93</td>
 <td align="center" width="33%"><b>negative modelling</b><br>
 <img src="figures/bla_fp_tneg.png" width="330"><br>
-DOPE <b>−27 862.5</b> (lower is better)<br>identity with 4EWF: 28.9 % · TM-score 0.91</td>
+DOPE <b>−27 862.5</b><br>TM-score 0.91</td>
 </tr>
 </table>
 
