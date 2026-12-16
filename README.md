@@ -33,22 +33,6 @@ DOPE <b>−27 862.5</b><br>TM-score 0.91</td>
 </tr>
 </table>
 
-```mermaid
-flowchart TD
-    IN["proteins (FASTA, plain or gzipped)"] --> CN["CONVERT_NAMES<br/>renamed protein1..N, association.tsv"]
-    CN --> SR["SEARCH_REFERENCES<br/>one MMseqs2 search with the reference sequences of all families"]
-    CN --> SC
-    SR --> SC["SEARCH_CANDIDATES, per family<br/>hmmsearch with the family HMM + MMseqs2 hits, length window"]
-    SC --> SF["SPLIT_FASTA<br/>one task per candidate"]
-    LIST["--candidates list"] -.-> EC["EXTRACT_CANDIDATES"]
-    EC -.-> HM
-    SF --> HM["HOMOLOGY_MODELLING<br/>templates (BLAST), PSIPRED restraints, Clustal Omega, Modeller<br/>on the reference and on the negative templates"]
-    HM --> SA["STRUCTURAL_ALIGNMENT<br/>TM-align of the models with the templates"]
-    HM --> BM["BUILD_MATRIX<br/>pcm_result.tsv"]
-    SA --> BM
-    BM --> PR["PREDICT<br/>SVM: prediction_output.tsv, result.html"]
-```
-
 ## Contents
 
 - [Usage](#usage)
