@@ -1,7 +1,5 @@
 # PCM : Pairwise Comparative Modelling
 
-[Amine Ghozlane](https://research.pasteur.fr/fr/member/amine-ghozlane/) (amine.ghozlane@pasteur.fr)
-
 PCM is a generic method using homology modelling to increase the specificity of
 functional prediction of proteins, especially when they are distantly related
 from proteins for which a function is known. The principle is to build
@@ -35,7 +33,6 @@ flowchart TD
 - [Dependencies](#dependencies)
 - [Testing](#testing)
 - [Citation](#citation)
-- [Contact](#contact)
 
 ## Usage
 
@@ -328,8 +325,7 @@ resistome by a three-dimensional structure-based method.
 _Nature Microbiology_ 4, 112-123.
 Article available [here](https://www.nature.com/articles/s41564-018-0292-6).
 
-## Contact
-
-Amine Ghozlane — amine.ghozlane@pasteur.fr
+The repository citation (and the "Cite this repository" button of GitHub,
+served by `CITATION.cff`) points to this article.
 
 Licensed under the [GPL v3](LICENSE).
